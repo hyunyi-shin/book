@@ -366,6 +366,9 @@ function settingsHtml(){
     '<div class="meta" style="margin-bottom:10px">북플립 서재 CSV(책 정보·읽기 기록·별점)를 불러와요. 이미 있는 책은 건너뜁니다. 메모·서평 CSV는 아직 지원하지 않아요.</div>' +
     '<button class="btn pri" data-act="importCsv">북플립 CSV 불러오기</button>' +
     '<input type="file" id="importCsvFile" accept=".csv,text/csv,text/plain" hidden></div>' +
+    '<h2>표지</h2><div class="card">' +
+    '<div class="meta" style="margin-bottom:10px">ISBN이 있는데 표지가 없는 책 ' + db.books.filter(b => !b.cover && b.isbn && !b.coverTried).length + '권의 표지를 차례로 가져와요. 누르면 화면이 꺼지지 않게 유지하면서 자동으로 진행해요. 충전기에 꽂고 앱을 켜 둔 채 두세요. 한도에 걸리면 15분씩 쉬며 다시 시도하고, 중간에 멈춰도 앱을 다시 열면 이어서 해요.</div>' +
+    '<button class="btn pri" id="coverBtn" data-act="fillCovers">표지 한꺼번에 가져오기</button></div>' +
     '<h2>고급</h2><div class="card">' +
     '<div class="lbl" style="margin-top:0">Google Books API 키 (선택)</div>' +
     '<input class="input" id="gkey" placeholder="검색이 자주 막힐 때만 입력" value="' + esc(db.settings.gkey || '') + '">' +
@@ -449,6 +452,60 @@ function importBookflip(file){
     } catch(e){ toast('불러오기 실패: 북플립 서재 CSV가 아니에요'); }
   };
   rd.readAsText(file, 'utf-8');
+}
+let coverJob = null, wakeLock = null;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function keepAwake(on){
+  try {
+    if (on && navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen');
+    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch(e){}
+}
+document.addEventListener('visibilitychange', () => { if (coverJob && document.visibilityState === 'visible') keepAwake(true); });
+async function fillCovers(){
+  if (coverJob) { coverJob.stop = true; db.settings.coverAuto = false; save(); return; }
+  const todo = db.books.filter(b => !b.cover && b.isbn && !b.coverTried);
+  if (!todo.length) { db.settings.coverAuto = false; save(); toast('가져올 표지가 없어요'); return; }
+  coverJob = { stop: false };
+  db.settings.coverAuto = true; save();   // 앱을 다시 열면 자동으로 이어서 진행
+  await keepAwake(true);
+  let done = 0, found = 0, fails = 0, waits = 0, reason = '';
+  const setLabel = t => { const el = $('#coverBtn'); if (el) el.textContent = t; };
+  const label = () => setLabel('가져오는 중 ' + done + '/' + todo.length + ' · 표지 ' + found + '개 (누르면 중지)');
+  label();
+  for (let i = 0; i < todo.length; i++) {
+    const b = todo[i];
+    if (coverJob.stop) { reason = '중지했어요'; break; }
+    try {
+      const d = await gbFetch('q=isbn:' + normIsbn(b.isbn) + '&maxResults=3');
+      const c = (d.items || []).map(v => mapVolume(v).cover).find(Boolean);
+      if (c) { b.cover = c; found++; } else b.coverTried = true;
+      fails = 0; waits = 0;
+    } catch (e) {
+      if (/너무 많아요/.test(e.message || '')) {
+        // 요청 한도: 15분 쉬었다가 같은 책부터 다시 시도 (최대 8번 = 약 2시간)
+        if (++waits > 8) { reason = '한도가 풀리지 않아 멈췄어요. 내일 앱을 열면 이어서 진행해요'; break; }
+        save();
+        const ms = window.__rateWait || 15 * 60 * 1000;
+        for (let left = ms; left > 0 && !coverJob.stop; left -= 1000) {
+          setLabel('요청 한도 — ' + Math.ceil(left / 60000) + '분 뒤 다시 시도 · ' + done + '/' + todo.length + ' (누르면 중지)');
+          await sleep(Math.min(1000, window.__rateWait ? 20 : 1000));
+          if (window.__rateWait) break;
+        }
+        i--; continue;
+      }
+      if (++fails >= 5) { reason = '네트워크 오류로 멈췄어요. 앱을 다시 열면 이어서 진행해요'; break; }
+      i--; await sleep(3000); continue;
+    }
+    done++;
+    if (done % 10 === 0) save();
+    label();
+    await sleep(500);
+  }
+  if (!reason) db.settings.coverAuto = false;
+  save(); coverJob = null; await keepAwake(false);
+  toast(reason || ('끝났어요. 표지 ' + found + '개를 가져왔어요'));
+  if (ui.tab === 'settings') render();
 }
 function importJson(file){
   const r = new FileReader();
@@ -599,6 +656,7 @@ document.addEventListener('click', async e => {
     case 'exportCsv': exportCsv(); break;
     case 'importJson': $('#importFile').click(); break;
     case 'importCsv': $('#importCsvFile').click(); break;
+    case 'fillCovers': fillCovers(); break;
     case 'persist':
       if (navigator.storage && navigator.storage.persist) { const ok = await navigator.storage.persist(); toast(ok ? '저장소 유지가 허용됐어요' : '브라우저가 허용하지 않았어요'); }
       else toast('이 브라우저는 지원하지 않아요');
@@ -634,6 +692,8 @@ document.addEventListener('submit', e => {
 });
 /* ---------- 시작 ---------- */
 render();
+window.addEventListener('pagehide', () => { try { save(); } catch(e){} });
+if (db.settings.coverAuto) setTimeout(() => { if (!coverJob) fillCovers(); }, 1500);
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 }
