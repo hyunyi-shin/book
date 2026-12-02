@@ -53,8 +53,10 @@ textarea.input{resize:vertical;min-height:76px}
 .book .t{font-weight:650;line-height:1.35;word-break:keep-all}
 .meta{color:var(--sub);font-size:13px;line-height:1.45}
 .empty{color:var(--sub);text-align:center;padding:42px 10px}
-.stars button{border:0;background:none;font-size:26px;padding:0 2px;color:var(--line)}
-.stars button.on{color:var(--star)}
+.stars{display:flex;align-items:center}
+.stars button{border:0;font-size:30px;line-height:1.2;padding:0 3px;color:transparent;-webkit-background-clip:text;background-clip:text;
+  background-image:linear-gradient(90deg,var(--star) var(--f,0%),var(--line) var(--f,0%))}
+.stars .num{margin-left:10px;font-size:15px;color:var(--sub)}
 .seg{display:flex;border:1px solid var(--line);border-radius:11px;overflow:hidden;background:var(--card)}
 .seg button{flex:1;border:0;background:none;padding:9px 4px;font-size:14px}
 .seg button.on{background:var(--accent);color:var(--accent-ink);font-weight:650}
@@ -114,7 +116,7 @@ const getBook = id => db.books.find(b => b.id === id);
 /* ---------- 상태 ---------- */
 const ui = {
   tab: 'shelf', shelfStatus: 'reading', shelfQ: '', quotesQ: '',
-  detailId: null, editMeta: false, descOpen: false, editDesc: false, editHl: null,
+  shelfLimit: 100, detailId: null, editMeta: false, descOpen: false, editDesc: false, editHl: null,
   search: { q:'', lang:'', filter:'', sort:'rel', items:[], start:0, total:0, loading:false, err:'', done:false, openId:null }
 };
 
@@ -136,7 +138,8 @@ function newBook(item, status){
     id: uid(), title: item.title || '제목 없음', authors: item.authors || [], publisher: item.publisher || '',
     year: item.year || '', isbn: item.isbn || '', cover: item.cover || '', description: item.description || '',
     pageCount: item.pageCount || '', status: 'want', addedAt: Date.now(),
-    startDate: '', endDate: '', rating: 0, review: '', highlights: [], gid: item.gid || ''
+    startDate: '', endDate: '', rating: 0, review: '', highlights: [], gid: item.gid || '',
+    category: item.category || '', source: item.source || '', tags: item.tags || [], ebook: !!item.ebook, owned: !!item.owned
   };
   applyStatus(b, status || 'want');
   return b;
@@ -194,7 +197,7 @@ async function runSearch(more){
 }
 /* 소개 보강: openBD(일본 ISBN) + Google Books ISBN 조회 중 가장 긴 것 */
 async function enrichDescription(b){
-  const cands = [];
+  const cands = [], covers = [];
   const isbn = normIsbn(b.isbn);
   const tasks = [];
   if (isbn.startsWith('9784') || isbn.startsWith('4')) {
@@ -206,16 +209,18 @@ async function enrichDescription(b){
   }
   if (isbn) {
     tasks.push(gbFetch('q=isbn:' + isbn + '&maxResults=5').then(d => {
-      (d.items||[]).forEach(v => { const t = stripHtml((v.volumeInfo||{}).description); if (t) cands.push({ src:'Google Books', text:t }); });
+      (d.items||[]).forEach(v => { const t = stripHtml((v.volumeInfo||{}).description); if (t) cands.push({ src:'Google Books', text:t }); covers.push(mapVolume(v).cover); });
     }).catch(()=>{}));
   } else if (b.gid) {
     tasks.push(fetch('https://www.googleapis.com/books/v1/volumes/' + encodeURIComponent(b.gid)).then(r=>r.json()).then(v=>{
-      const t = stripHtml((v.volumeInfo||{}).description); if (t) cands.push({ src:'Google Books', text:t });
+      const t = stripHtml((v.volumeInfo||{}).description); if (t) cands.push({ src:'Google Books', text:t }); covers.push(mapVolume(v).cover);
     }).catch(()=>{}));
   }
   await Promise.all(tasks);
   cands.sort((x,y) => y.text.length - x.text.length);
-  return cands[0] || null;
+  const cover = covers.find(Boolean) || '';
+  if (!cands[0] && !cover) return null;
+  return { src: cands[0] ? cands[0].src : 'Google Books', text: cands[0] ? cands[0].text : '', cover };
 }
 
 /* ---------- 외부 링크 ---------- */
@@ -235,7 +240,8 @@ function extLinks(b){
 function coverHtml(b, lg){
   const cls = 'cover' + (lg ? ' lg' : '');
   if (b.cover) return '<img class="' + cls + '" src="' + esc(b.cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer">';
-  return '<div class="' + cls + '">표지<br>없음</div>';
+  let h = 0; const t = b.title || ''; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) % 360;
+  return '<div class="' + cls + '" style="background:hsl(' + h + ',28%,80%);color:hsl(' + h + ',35%,22%);padding:4px;line-height:1.25;word-break:keep-all;font-size:' + (lg ? 13 : 10) + 'px">' + esc(t.slice(0, lg ? 26 : 14)) + '</div>';
 }
 function setTab(t){ ui.tab = t; render(); $('#view').scrollTop = 0; }
 
@@ -264,22 +270,23 @@ function shelfHtml(){
 function renderShelfList(){
   const q = ui.shelfQ.trim().toLowerCase();
   let list = db.books.filter(b => b.status === ui.shelfStatus);
-  if (q) list = db.books.filter(b => (b.title + ' ' + authorsText(b) + ' ' + b.publisher + ' ' + (b.highlights||[]).map(h=>h.text).join(' ')).toLowerCase().includes(q));
-  const key = b => ui.shelfStatus === 'read' && !q ? (b.endDate || '') : (ui.shelfStatus === 'reading' && !q ? (b.startDate || '') : String(b.addedAt));
-  list.sort((a,b) => key(b).localeCompare(key(a)));
+  if (q) list = db.books.filter(b => (b.title + ' ' + authorsText(b) + ' ' + b.publisher + ' ' + (b.category||'') + ' ' + (b.tags||[]).join(' ') + ' ' + (b.highlights||[]).map(h=>h.text).join(' ')).toLowerCase().includes(q));
+  const key = b => ui.shelfStatus === 'read' && !q ? (b.endDate || '') : (ui.shelfStatus === 'reading' && !q ? (b.startDate || '') : '');
+  list.sort((a,b) => key(b).localeCompare(key(a)) || (b.addedAt || 0) - (a.addedAt || 0));
+  const total = list.length; list = list.slice(0, ui.shelfLimit);
   const el = $('#list'); if (!el) return;
   if (!list.length) { el.innerHTML = '<div class="empty">' + (q ? '검색 결과가 없어요' : '아직 없어요.<br>‘책 찾기’에서 추가해 보세요.') + '</div>'; return; }
   el.innerHTML = list.map(b => {
     let dates = '';
     if (b.status === 'reading') dates = '시작 ' + (b.startDate || '날짜 없음');
     if (b.status === 'read') dates = (b.startDate ? b.startDate + ' ~ ' : '') + (b.endDate || '');
-    const stars = b.rating ? '<span style="color:var(--star)">' + '★'.repeat(b.rating) + '</span> ' : '';
+    const stars = b.rating ? '<span style="color:var(--star)">★ ' + b.rating + '</span> · ' : '';
     const hl = (b.highlights||[]).length ? ' · 구절 ' + b.highlights.length : '';
     return '<div class="card book" data-act="open" data-id="' + b.id + '">' + coverHtml(b) +
       '<div style="min-width:0"><div class="t">' + esc(b.title) + '</div>' +
       '<div class="meta">' + esc(subLine(b)) + '</div>' +
       '<div class="meta">' + stars + esc(dates) + hl + (q ? ' <span class="tag">' + STATUS[b.status] + '</span>' : '') + '</div></div></div>';
-  }).join('');
+  }).join('') + (total > ui.shelfLimit ? '<div class="row" style="justify-content:center"><button class="btn" data-act="shelfMore">더 보기 (' + (total - ui.shelfLimit) + '권 남음)</button></div>' : '');
 }
 
 /* ---------- 책 찾기 ---------- */
@@ -355,6 +362,10 @@ function settingsHtml(){
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
     '<input type="file" id="importFile" accept=".json,application/json" hidden></div>' +
+    '<h2>북플립에서 옮기기</h2><div class="card">' +
+    '<div class="meta" style="margin-bottom:10px">북플립 서재 CSV(책 정보·읽기 기록·별점)를 불러와요. 이미 있는 책은 건너뜁니다. 메모·서평 CSV는 아직 지원하지 않아요.</div>' +
+    '<button class="btn pri" data-act="importCsv">북플립 CSV 불러오기</button>' +
+    '<input type="file" id="importCsvFile" accept=".csv,text/csv,text/plain" hidden></div>' +
     '<h2>고급</h2><div class="card">' +
     '<div class="lbl" style="margin-top:0">Google Books API 키 (선택)</div>' +
     '<input class="input" id="gkey" placeholder="검색이 자주 막힐 때만 입력" value="' + esc(db.settings.gkey || '') + '">' +
@@ -372,13 +383,72 @@ function download(name, text, type){
 }
 function csvCell(v){ v = String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; }
 function exportCsv(){
-  const head = ['제목','저자','출판사','출판년도','ISBN','상태','시작일','완료일','별점','한줄평','소개','구절','구절 쪽수','구절 메모'];
+  const head = ['제목','저자','출판사','출판년도','ISBN','상태','시작일','완료일','별점','한줄평','분야','책과의 만남','태그','이북','소장','소개','구절','구절 쪽수','구절 메모'];
   const rows = [head];
   db.books.forEach(b => {
     const hs = b.highlights && b.highlights.length ? b.highlights : [null];
-    hs.forEach((h, i) => rows.push([b.title, authorsText(b), b.publisher, b.year, b.isbn, STATUS[b.status], b.startDate, b.endDate, b.rating || '', b.review, i === 0 ? b.description : '', h ? h.text : '', h ? h.page : '', h ? h.note : '']));
+    hs.forEach((h, i) => rows.push([b.title, authorsText(b), b.publisher, b.year, b.isbn, STATUS[b.status], b.startDate, b.endDate, b.rating || '', b.review, b.category || '', b.source || '', (b.tags || []).join(' '), b.ebook ? 'Y' : '', b.owned ? 'Y' : '', i === 0 ? b.description : '', h ? h.text : '', h ? h.page : '', h ? h.note : '']));
   });
   download('내서재_' + today() + '.csv', '﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n'), 'text/csv');
+}
+/* ---------- 북플립 CSV ---------- */
+function parseCSV(text){
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i+1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i+1] === '\n') i++; row.push(f); f = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
+    else f += c;
+  }
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+const decodeEnt = s => String(s).replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&');
+function mapBookflip(r){
+  const g = k => decodeEnt((r[k] == null ? '' : r[k]).trim());
+  const okDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
+  const start = okDate(g('읽기 시작한 날짜')), last = okDate(g('읽은 마지막 날짜'));
+  const readPages = parseInt(g('읽은 페이지수'), 10) || 0;
+  const status = g('완독여부') === '완독' ? 'read' : ((start || last || readPages > 0) ? 'reading' : 'want');
+  let isbn = normIsbn(g('ISBN 13')); if (g('ISBN 13').startsWith('@') || !/^\d{10}(\d{3})?$/.test(isbn)) isbn = '';
+  const created = Date.parse(g('작성일').replace(' ', 'T'));
+  const b = newBook({
+    title: g('제목'), authors: g('작가명').split(',').map(x => x.trim()).filter(Boolean), publisher: g('출판사'),
+    year: g('출판일자').slice(0, 4), isbn, pageCount: parseInt(g('총 페이지수'), 10) || '',
+    category: g('카테고리'), source: g('책과의 만남'), tags: g('태그') ? [g('태그')] : [],
+    ebook: g('전자책여부') === '전자책', owned: g('소장여부') === '소장'
+  }, 'want');
+  b.status = status;
+  b.startDate = start;
+  b.endDate = status === 'read' ? last : '';
+  b.lastDate = status === 'reading' ? last : '';
+  b.rating = Math.max(0, Math.min(5, Number(g('별점')) || 0));
+  b.readCount = parseInt(g('완독횟수'), 10) || 0;
+  b.readPages = readPages;
+  if (!isNaN(created)) b.addedAt = created;
+  b.imported = 'bookflip';
+  return b;
+}
+function importBookflip(file){
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const rows = parseCSV(String(rd.result));
+      if (rows.length < 2 || rows[0].indexOf('제목') < 0 || rows[0].indexOf('ISBN 13') < 0) throw new Error('형식 오류');
+      const head = rows[0].map(x => x.trim());
+      const books = rows.slice(1).filter(r => r.length >= head.length - 2).map(r => { const o = {}; head.forEach((h, i) => o[h] = r[i]); return mapBookflip(o); }).filter(b => b.title);
+      const fresh = [], skipped = [];
+      books.forEach(b => { (findDup(b) || fresh.some(x => (b.isbn && x.isbn === b.isbn) || (!b.isbn && x.title === b.title && x.publisher === b.publisher)) ? skipped : fresh).push(b); });
+      const c = s => fresh.filter(b => b.status === s).length;
+      if (!fresh.length) { toast('새로 가져올 책이 없어요 (이미 모두 있음)'); return; }
+      if (!confirm('새로 ' + fresh.length + '권을 가져와요 (읽은 ' + c('read') + ' · 읽는 중 ' + c('reading') + ' · 읽고 싶은 ' + c('want') + ')' + (skipped.length ? '\n이미 있어서 건너뛰는 책 ' + skipped.length + '권' : '') + '\n진행할까요?')) return;
+      fresh.forEach(b => db.books.push(b)); save(); render(); toast(fresh.length + '권을 가져왔어요');
+    } catch(e){ toast('불러오기 실패: 북플립 서재 CSV가 아니에요'); }
+  };
+  rd.readAsText(file, 'utf-8');
 }
 function importJson(file){
   const r = new FileReader();
@@ -400,7 +470,7 @@ function renderDetail(){
   const b = getBook(ui.detailId);
   if (!b) { el.classList.remove('open'); el.innerHTML = ''; return; }
   const prev = el.querySelector('.body'); const st = prev ? prev.scrollTop : 0;
-  const stars = [1,2,3,4,5].map(n => '<button class="' + (b.rating >= n ? 'on' : '') + '" data-act="rate" data-v="' + n + '">★</button>').join('');
+  const stars = [1,2,3,4,5].map(n => '<button style="--f:' + Math.max(0, Math.min(100, (b.rating - (n - 1)) * 100)) + '%" data-act="rate" data-n="' + n + '">★</button>').join('') + (b.rating ? '<span class="num">' + b.rating + '</span>' : '<span class="num">왼쪽 절반을 누르면 0.5점</span>');
   let h = '<div class="top"><button class="btn" data-act="close">‹ 닫기</button><button class="btn" data-act="editMeta">' + (ui.editMeta ? '수정 끝' : '정보 수정') + '</button></div><div class="body">';
   if (ui.editMeta) {
     h += '<div class="lbl" style="margin-top:0">제목</div><input class="input" data-f="title" value="' + esc(b.title) + '">' +
@@ -409,12 +479,16 @@ function renderDetail(){
       '<div><div class="lbl">출판년도</div><input class="input" data-f="year" inputmode="numeric" value="' + esc(b.year) + '"></div>' +
       '<div><div class="lbl">ISBN</div><input class="input" data-f="isbn" value="' + esc(b.isbn) + '"></div>' +
       '<div><div class="lbl">쪽수</div><input class="input" data-f="pageCount" inputmode="numeric" value="' + esc(b.pageCount) + '"></div></div>' +
-      '<div class="lbl">표지 이미지 주소</div><input class="input" data-f="cover" value="' + esc(b.cover) + '">';
+      '<div class="lbl">표지 이미지 주소</div><input class="input" data-f="cover" value="' + esc(b.cover) + '">' +
+      '<div class="grid2"><div><div class="lbl">분야</div><input class="input" data-f="category" value="' + esc(b.category || '') + '"></div>' +
+      '<div><div class="lbl">책과의 만남</div><input class="input" data-f="source" value="' + esc(b.source || '') + '" placeholder="도서관 대여 등"></div></div>' +
+      '<div class="lbl">태그 (쉼표로 구분)</div><input class="input" data-f="tags" value="' + esc((b.tags || []).join(', ')) + '">';
   } else {
     h += '<div class="book">' + coverHtml(b, true) + '<div style="min-width:0"><div class="t" style="font-size:19px">' + esc(b.title) + '</div>' +
       '<div class="meta" style="margin-top:4px">' + esc(authorsText(b)) + '</div>' +
       '<div class="meta">' + esc([b.publisher, b.year, b.pageCount ? b.pageCount + '쪽' : ''].filter(Boolean).join(' · ')) + '</div>' +
-      (b.isbn ? '<div class="meta">ISBN ' + esc(b.isbn) + '</div>' : '') + '</div></div>';
+      (b.isbn ? '<div class="meta">ISBN ' + esc(b.isbn) + '</div>' : '') +
+      '<div style="margin-top:6px">' + [b.category, b.ebook ? '이북' : '', b.owned ? '소장' : '', b.source].concat(b.tags || []).filter(Boolean).map(x => '<span class="tag">' + esc(x) + '</span>').join('') + '</div></div></div>';
   }
   h += '<div class="lbl">상태</div><div class="seg">' + ['want','reading','read'].map(s => '<button class="' + (b.status === s ? 'on' : '') + '" data-act="status" data-v="' + s + '">' + STATUS[s] + '</button>').join('') + '</div>';
   if (b.status !== 'want') {
@@ -434,7 +508,7 @@ function renderDetail(){
     h += b.description ? '<div class="desc' + (long && !ui.descOpen ? ' clamp' : '') + '">' + esc(b.description) + '</div>' +
       (long ? '<button class="btn sm" style="margin-top:8px" data-act="descToggle">' + (ui.descOpen ? '접기' : '더 보기') + '</button> ' : '')
       : '<div class="meta">저장된 소개가 없어요.</div>';
-    h += '<div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn sm" data-act="enrich">다른 출처에서 소개 찾기</button><button class="btn sm" data-act="editDesc">소개 직접 입력</button></div>' +
+    h += '<div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn sm" data-act="enrich">표지·소개 더 찾기</button><button class="btn sm" data-act="editDesc">소개 직접 입력</button></div>' +
       '<div class="links">' + extLinks(b).map(l => '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + l[0] + ' ↗</a>').join('') + '</div>';
   }
 
@@ -472,7 +546,8 @@ document.addEventListener('click', async e => {
   const b = getBook(ui.detailId);
 
   switch (act) {
-    case 'shelfStatus': ui.shelfStatus = v; render(); break;
+    case 'shelfStatus': ui.shelfStatus = v; ui.shelfLimit = 100; render(); break;
+    case 'shelfMore': ui.shelfLimit += 100; renderShelfList(); break;
     case 'open': openBook(id); break;
     case 'close': closeBook(); break;
     case 'lang': ui.search.lang = v; document.querySelectorAll('[data-act="lang"]').forEach(x => x.classList.toggle('on', x.dataset.v === v)); if (ui.search.q.trim()) runSearch(false); break;
@@ -488,7 +563,7 @@ document.addEventListener('click', async e => {
       const nbk = newBook({ title: ui.search.q.trim() || '새 책' }, 'want'); db.books.push(nbk); save(); openBook(nbk.id); ui.editMeta = true; renderDetail(); break;
     }
     case 'status': if (b) { applyStatus(b, v); save(); renderDetail(); } break;
-    case 'rate': if (b) { const n = Number(v); b.rating = b.rating === n ? 0 : n; save(); renderDetail(); } break;
+    case 'rate': if (b) { const r = t.getBoundingClientRect(); const val = Number(t.dataset.n) - ((e.clientX - r.left) < r.width / 2 ? 0.5 : 0); b.rating = b.rating === val ? 0 : val; save(); renderDetail(); } break;
     case 'editMeta': ui.editMeta = !ui.editMeta; renderDetail(); break;
     case 'descToggle': ui.descOpen = !ui.descOpen; renderDetail(); break;
     case 'editDesc': ui.editDesc = true; renderDetail(); break;
@@ -497,9 +572,13 @@ document.addEventListener('click', async e => {
     case 'enrich': if (b) {
       t.disabled = true; t.textContent = '찾는 중…';
       const r = await enrichDescription(b);
-      if (!r) { toast('다른 소개를 찾지 못했어요'); }
-      else if (r.text.length <= (b.description || '').length) { toast('지금 소개가 이미 가장 길어요 (' + r.src + ' 확인)'); }
-      else { b.description = r.text; save(); ui.descOpen = true; toast(r.src + '에서 소개를 가져왔어요'); }
+      if (!r) { toast('다른 소개·표지를 찾지 못했어요'); }
+      else {
+        const msgs = [];
+        if (!b.cover && r.cover) { b.cover = r.cover; msgs.push('표지'); }
+        if (r.text.length > (b.description || '').length) { b.description = r.text; ui.descOpen = true; msgs.push('소개'); }
+        save(); toast(msgs.length ? r.src + '에서 ' + msgs.join('·') + '를 가져왔어요' : '지금 소개가 이미 가장 길어요 (' + r.src + ' 확인)');
+      }
       renderDetail(); break;
     }
     case 'addHl': if (b) {
@@ -519,6 +598,7 @@ document.addEventListener('click', async e => {
     case 'exportJson': download('내서재_' + today() + '.json', JSON.stringify(db, null, 1), 'application/json'); break;
     case 'exportCsv': exportCsv(); break;
     case 'importJson': $('#importFile').click(); break;
+    case 'importCsv': $('#importCsvFile').click(); break;
     case 'persist':
       if (navigator.storage && navigator.storage.persist) { const ok = await navigator.storage.persist(); toast(ok ? '저장소 유지가 허용됐어요' : '브라우저가 허용하지 않았어요'); }
       else toast('이 브라우저는 지원하지 않아요');
@@ -527,7 +607,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.id === 'shelfQ') { ui.shelfQ = t.value; renderShelfList(); }
+  if (t.id === 'shelfQ') { ui.shelfQ = t.value; ui.shelfLimit = 100; renderShelfList(); }
   else if (t.id === 'quotesQ') { ui.quotesQ = t.value; renderQuoteList(); }
   else if (t.id === 'sq') { ui.search.q = t.value; }
   else if (t.id === 'sfilter') { ui.search.filter = t.value; renderResults(); const f = $('#sfilter'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }
@@ -537,10 +617,12 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'ssort') { ui.search.sort = t.value; renderResults(); return; }
   if (t.id === 'importFile') { if (t.files[0]) importJson(t.files[0]); t.value = ''; return; }
+  if (t.id === 'importCsvFile') { if (t.files[0]) importBookflip(t.files[0]); t.value = ''; return; }
   if (t.dataset && t.dataset.f) {
     const b = getBook(ui.detailId); if (!b) return;
     const f = t.dataset.f, val = t.value.trim();
     if (f === 'authors') b.authors = val.split(/[,，、]/).map(s => s.trim()).filter(Boolean);
+    else if (f === 'tags') b.tags = val.split(/[,，]/).map(s => s.trim()).filter(Boolean);
     else if (f === 'review') b.review = t.value;
     else b[f] = val;
     save();
