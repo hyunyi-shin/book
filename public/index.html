@@ -510,7 +510,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 21 (문구 정리)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 22 (북플립 기록으로 갱신)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -602,9 +602,16 @@ function importBookflip(file){
       const fresh = [], skipped = [];
       books.forEach(b => { (findDup(b) || fresh.some(x => (b.isbn && x.isbn === b.isbn) || (!b.isbn && x.title === b.title && x.publisher === b.publisher)) ? skipped : fresh).push(b); });
       const c = s => fresh.filter(b => b.status === s).length;
-      if (!fresh.length) { toast('새로 가져올 책이 없어요 (이미 모두 있음)'); return; }
-      if (!confirm('새로 ' + fresh.length + '권을 가져와요 (읽은 ' + c('read') + ' · 읽는 중 ' + c('reading') + ' · 읽고 싶은 ' + c('want') + ')' + (skipped.length ? '\n이미 있어서 건너뛰는 책 ' + skipped.length + '권' : '') + '\n진행할까요?')) return;
-      fresh.forEach(b => db.books.push(b)); save(); render(); toast(fresh.length + '권을 가져왔어요');
+      // 이미 있는 책: 북플립 기록(읽는 상태·날짜·별점)이 다르면 북플립 기준으로 갱신 (소개·표지·구절·감상평은 건드리지 않음)
+      const FIELDS = ['status', 'startDate', 'endDate', 'lastDate', 'rating', 'readCount', 'readPages'];
+      const updates = [];
+      books.forEach(b => { const d = findDup(b); if (d && !fresh.includes(b) && FIELDS.some(f => (d[f] || '') !== (b[f] || ''))) updates.push([d, b]); });
+      if (!fresh.length && !updates.length) { toast('바뀐 내용이 없어요 (이미 모두 같음)'); return; }
+      const chg = updates.filter(u => u[0].status !== u[1].status).length;
+      if (!confirm((fresh.length ? '새로 ' + fresh.length + '권을 가져와요 (읽은 ' + c('read') + ' · 읽는 중 ' + c('reading') + ' · 읽고 싶은 ' + c('want') + ')\n' : '') +
+        (updates.length ? '이미 있는 책 ' + updates.length + '권은 북플립 기록으로 갱신해요 (읽는 상태가 바뀌는 책 ' + chg + '권)\n' : '') + '진행할까요?')) return;
+      updates.forEach(u => FIELDS.forEach(f => { u[0][f] = u[1][f]; }));
+      fresh.forEach(b => db.books.push(b)); save(); render(); toast((fresh.length ? fresh.length + '권 추가 · ' : '') + (updates.length ? updates.length + '권 갱신' : '') + ' 했어요');
     } catch(e){ toast('불러오기 실패: 북플립 서재 CSV가 아니에요'); }
   };
   rd.readAsText(file, 'utf-8');
