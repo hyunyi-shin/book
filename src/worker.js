@@ -60,7 +60,7 @@ async function isAuthed(req, env) {
 }
 
 async function login(req, env) {
-  if (!env.APP_PASSWORD) return json({ error: '서버에 APP_PASSWORD가 설정되지 않았어요' }, 500);
+  if (!env.APP_PASSWORD) return json({ error: '서버에 APP_PASSWORD가 설정되지 않았어요 (서버가 보는 설정 이름: ' + Object.keys(env).filter(k => k !== 'DB' && k !== 'ASSETS').join(', ') + ')' }, 500);
   const now = Math.floor(Date.now() / 1000);
   let f = { n: 0, t: now };
   try { f = JSON.parse((await kvGet(env.DB, 'fails')) || '') || f; } catch (e) {}
