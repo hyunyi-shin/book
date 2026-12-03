@@ -261,7 +261,7 @@ const normT = x => String(x || '').toLowerCase().replace(/[\s\-:·,.()\[\]]/g, '
 function baseTitle(t){   // 괄호 표기, ' - 부제·판 표기', 끝의 'N주년 기념판' 같은 판 표기를 떼고 본제목만
   const orig = String(t || '').trim();
   let r = orig.replace(/[\(\[（【][^\)\]）】]*[\)\]）】]/g, ' ').replace(/\s+/g, ' ').trim();
-  r = r.split(/\s[-–—~:]\s(?![0-9])/)[0].trim();   // '원피스 - 10'처럼 뒤가 숫자(권수)면 자르지 않음
+  { const mm = r.match(/\s[-–—~:]\s/); if (mm) { const rest = r.slice(mm.index + mm[0].length); if (!/^[0-9]+\s*(권|화|부)?$/.test(rest)) r = r.slice(0, mm.index).trim(); } }   // '원피스 - 10'처럼 뒤가 권수뿐이면 자르지 않음
   r = r.replace(/\s+(\d+주년\s*)?(기념|개정|증보|특별|리커버|합본|완전|신장|양장|반양장|큰글자|확장)\S*(판|본|에디션)$/, '').trim();
   return r || orig;
 }
