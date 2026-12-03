@@ -326,7 +326,7 @@ async function runSearch(more){
 async function enrichDescription(b){
   const cands = [], covers = [];
   const isbn = normIsbn(b.isbn);
-  const tasks = []; let kcover = '';
+  const tasks = []; let kcover = '', tcover = '';
   if (isbn && hasKakao()) {
     tasks.push(kakaoFetch(isbn, 1, 'isbn').then(d => {
       (d.documents || []).forEach(x => { const m = mapKakao(x); if (m.description) cands.push({ src:'카카오', text: m.description }); if (m.cover && !kcover) kcover = m.cover; });
@@ -336,7 +336,7 @@ async function enrichDescription(b){
     tasks.push(kakaoFetch(baseTitle(b.title), 1, 'title').then(d => {
       let same = (d.documents || []).filter(x => sameWork(x.title, b.title));
       const ba = same.filter(x => authorOverlap(b, { authors: x.authors })); if (ba.length) same = ba;
-      same.forEach(x => { const m = mapKakao(x); if (m.description) cands.push({ src:'카카오(다른 판)', text: m.description }); });
+      same.forEach(x => { const m = mapKakao(x); if (m.description) cands.push({ src:'카카오(다른 판)', text: m.description }); if (m.cover && !tcover) tcover = m.cover; });
     }).catch(()=>{}));
   }
   if (isbn.startsWith('9784') || isbn.startsWith('4')) {
@@ -357,9 +357,10 @@ async function enrichDescription(b){
   }
   await Promise.all(tasks);
   cands.sort((x,y) => y.text.length - x.text.length);
-  const cover = kcover || covers.find(Boolean) || '';
+  const cover = kcover || covers.find(Boolean) || tcover || '';
+  const guess = !!cover && !kcover && !covers.find(Boolean);   // ISBN으로는 못 찾고 제목·저자로 찾은 다른 판 표지
   if (!cands[0] && !cover) return null;
-  return { src: cands[0] ? cands[0].src : (kcover ? '카카오' : 'Google Books'), text: cands[0] ? cands[0].text : '', cover };
+  return { src: cands[0] ? cands[0].src : (kcover ? '카카오' : 'Google Books'), text: cands[0] ? cands[0].text : '', cover, guess };
 }
 
 /* ---------- 외부 링크 ---------- */
@@ -503,7 +504,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 18 (버튼 위치)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 19 (다른 판 표지·소개)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -815,7 +816,7 @@ document.addEventListener('click', async e => {
       if (!r) { toast('다른 소개·표지를 찾지 못했어요'); }
       else {
         const msgs = [];
-        if (!b.cover && r.cover) { b.cover = r.cover; msgs.push('표지'); }
+        if (!b.cover && r.cover) { b.cover = r.cover; if (r.guess) b.coverGuess = true; msgs.push(r.guess ? '표지(다른 판일 수 있어요)' : '표지'); }
         if (r.text.length > (b.description || '').length) { b.description = r.text; ui.descOpen = true; msgs.push('소개'); }
         save(); toast(msgs.length ? r.src + '에서 ' + msgs.join('·') + '를 가져왔어요' : '지금 소개가 이미 가장 길어요 (' + r.src + ' 확인)');
       }
