@@ -259,7 +259,7 @@ function newBook(item, status){
   const b = {
     id: uid(), title: item.title || '제목 없음', authors: item.authors || [], publisher: item.publisher || '',
     year: item.year || '', isbn: item.isbn || '', cover: item.cover || '', description: item.description || '',
-    pageCount: item.pageCount || '', status: 'want', addedAt: Date.now(),
+    pageCount: item.pageCount || '', price: item.price || '', status: 'want', addedAt: Date.now(),
     startDate: '', endDate: '', rating: 0, review: '', highlights: [], gid: item.gid || '',
     category: item.category || '', source: item.source || '', tags: item.tags || [], ebook: !!item.ebook, owned: !!item.owned
   };
@@ -298,7 +298,7 @@ function mapKakao(d){
   return {
     gid: 'kakao:' + (isbn || d.title), title: d.title || '', authors: (d.authors || []).concat(tr),
     publisher: d.publisher || '', year: (d.datetime || '').slice(0, 4), isbn, cover: (d.thumbnail || '').replace(/^http:/, 'https:'),
-    description: d.contents || '', pageCount: '', lang: 'ko'
+    description: d.contents || '', pageCount: '', lang: 'ko', price: d.price > 0 ? d.price : ''
   };
 }
 /* 제목 비교: (양장)·(반양장)·(개정판) 같은 괄호 표기는 무시, 단 '원피스 1'과 '원피스 10'은 구분 */
@@ -721,11 +721,11 @@ function calHtml(){
 }
 function chartHtml(){
   const y = st.y, counts = Array(12).fill(0), months = Array.from({ length: 12 }, () => []);
-  let pages = 0, rs = 0, rn = 0;
+  let pages = 0, rs = 0, rn = 0, price = 0, priced = 0;
   readBooks().forEach(b => {
     if (+b.endDate.slice(0, 4) !== y) return;
     const i = +b.endDate.slice(5, 7) - 1; counts[i]++; months[i].push(b);
-    pages += parseInt(b.pageCount, 10) || 0; if (b.rating) { rs += b.rating; rn++; }
+    pages += parseInt(b.pageCount, 10) || 0; if (Number(b.price) > 0) { price += Number(b.price); priced++; } if (b.rating) { rs += b.rating; rn++; }
   });
   const total = counts.reduce((a, c) => a + c, 0), now = new Date();
   const span = y === now.getFullYear() ? now.getMonth() + 1 : 12;
@@ -746,7 +746,8 @@ function chartHtml(){
     '<div class="grid2"><div class="card stat"><div class="meta">연간 읽은 책</div><div class="v">' + total + ' 권</div></div>' +
     '<div class="card stat"><div class="meta">월 평균 읽은 책</div><div class="v">' + (total / span).toFixed(1) + ' 권</div><div class="meta">(1월 ~ ' + span + '월)</div></div>' +
     '<div class="card stat"><div class="meta">총 읽은 페이지</div><div class="v">' + pages.toLocaleString() + ' 쪽</div></div>' +
-    '<div class="card stat"><div class="meta">평균 별점</div><div class="v">' + (rn ? (rs / rn).toFixed(1) : '-') + '</div></div></div>';
+    '<div class="card stat"><div class="meta">평균 별점</div><div class="v">' + (rn ? (rs / rn).toFixed(1) : '-') + '</div></div>' +
+    '<div class="card stat" style="grid-column:1/-1"><div class="meta">읽은 책 총 가격 (정가)</div><div class="v">' + price.toLocaleString() + ' 원</div><div class="meta">가격 정보가 있는 ' + priced + '권 기준' + (priced < total ? ' · 설정 탭에서 가격을 가져올 수 있어요' : '') + '</div></div></div>';
   if (st.cm != null && months[st.cm].length) h += '<h2>' + (st.cm + 1) + '월 · ' + months[st.cm].length + '권</h2>' + bookGrid(months[st.cm].sort((a, b) => a.endDate.localeCompare(b.endDate)));
   return h + noDateNote();
 }
@@ -783,7 +784,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 23 (표지 진열·바코드·달력·차트)' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 24 (가격 추가)' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -795,6 +796,8 @@ function settingsHtml(){
     '<h2>표지</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">ISBN이 있는데 표지가 없는 책 ' + db.books.filter(b => !b.cover && b.isbn && b.coverTried !== 'k').length + '권의 표지를 차례로 가져와요. 누르면 화면이 꺼지지 않게 유지하면서 자동으로 진행해요. 충전기에 꽂고 앱을 켜 둔 채 두세요. 한도에 걸리면 15분씩 쉬며 다시 시도하고, 중간에 멈춰도 앱을 다시 열면 이어서 해요.</div>' +
     '<button class="btn pri" id="coverBtn" data-act="fillCovers">표지 한꺼번에 가져오기</button></div>' +
+    '<h2>가격</h2><div class="card"><div class="meta" style="margin-bottom:10px">ISBN이 있는 책 ' + db.books.filter(b => normIsbn(b.isbn).length === 13 && !b.price && !b.priceTried).length + '권의 정가를 카카오에서 가져와요. 가져온 가격은 달력·차트의 ‘읽은 책 총 가격’에 쓰여요. 전자책·절판 등 정보가 없는 책은 건너뛰어요.</div>' +
+    '<button class="btn pri" id="priceBtn" data-act="fillPrices">가격 한꺼번에 가져오기</button></div>' +
     '<h2>고급</h2><div class="card">' +
     (SERVER ? '<div class="meta" style="margin-bottom:6px">카카오 키는 서버에 안전하게 보관돼 있어요.</div>' :
     '<div class="lbl" style="margin-top:0">카카오 REST API 키 (한국 책 검색용)</div>' +
@@ -973,6 +976,31 @@ async function fillCovers(){
   toast(reason || ('끝났어요. 표지 ' + found + '개를 가져왔어요'));
   if (ui.tab === 'settings') render();
 }
+let priceJob = null;
+async function fillPrices(){
+  if (priceJob) { priceJob.stop = true; return; }
+  if (!hasKakao()) { toast('카카오 검색 설정이 필요해요'); return; }
+  const todo = db.books.filter(b => normIsbn(b.isbn).length === 13 && !b.price && !b.priceTried);
+  if (!todo.length) { toast('가져올 가격이 없어요'); return; }
+  priceJob = { stop: false };
+  const setLabel = t => { const el = $('#priceBtn'); if (el) el.textContent = t; };
+  let done = 0, found = 0, reason = '';
+  for (const b of todo) {
+    if (priceJob.stop) { reason = '중지했어요'; break; }
+    try {
+      const d = await kakaoFetch(normIsbn(b.isbn), 1, 'isbn');
+      const doc = (d.documents || [])[0];
+      if (doc && doc.price > 0) { b.price = doc.price; found++; } else b.priceTried = true;
+    } catch (e) { reason = (e && e.message) || '오류로 멈췄어요'; break; }
+    done++; setLabel('가져오는 중 ' + done + '/' + todo.length + ' · 가격 ' + found + '개 (누르면 중지)');
+    if (done % 20 === 0) save();
+    await sleep(150);
+  }
+  save(); priceJob = null;
+  toast(reason ? reason + ' (가격 ' + found + '개 가져옴)' : '끝났어요. 가격 ' + found + '개를 가져왔어요');
+  if (ui.tab === 'settings') render();
+  if (st.open) renderStats();
+}
 function importJson(file){
   const r = new FileReader();
   r.onload = () => {
@@ -1011,6 +1039,7 @@ function renderDetail(){
       '<div class="meta" style="margin-top:4px">' + esc(authorsText(b)) + '</div>' +
       '<div class="meta">' + esc([b.publisher, b.year, b.pageCount ? b.pageCount + '쪽' : ''].filter(Boolean).join(' · ')) + '</div>' +
       (b.isbn ? '<div class="meta">ISBN ' + esc(b.isbn) + '</div>' : '') +
+      (Number(b.price) > 0 ? '<div class="meta">정가 ' + Number(b.price).toLocaleString() + '원</div>' : '') +
       '<div style="margin-top:6px">' + [b.category, b.ebook ? '이북' : '', b.owned ? '소장' : '', b.source].concat(b.tags || []).filter(Boolean).map(x => '<span class="tag">' + esc(x) + '</span>').join('') + '</div></div></div>';
   }
   h += '<div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn" data-act="coverUp">표지 사진 올리기</button><button class="btn" data-act="enrich">표지·소개 더 찾기</button>' + (b.cover ? '<button class="btn" data-act="coverDel">표지 지우기</button>' : '') + '<input type="file" id="coverUp" accept="image/*" hidden></div>';
@@ -1140,6 +1169,7 @@ document.addEventListener('click', async e => {
     case 'importJson': $('#importFile').click(); break;
     case 'importCsv': $('#importCsvFile').click(); break;
     case 'fillCovers': fillCovers(); break;
+    case 'fillPrices': fillPrices(); break;
     case 'logout':
       fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }).finally(() => { try { localStorage.removeItem(KEY); localStorage.removeItem('bookshelf.dirty'); } catch(e){} location.reload(); });
       break;
