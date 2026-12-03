@@ -382,6 +382,7 @@ function shelfHtml(){
     '<div class="chips">' + ['reading','want','read'].map(s =>
       '<button class="chip' + (ui.shelfStatus === s ? ' on' : '') + '" data-act="shelfStatus" data-v="' + s + '">' + STATUS[s] + ' ' + cnt(s) + '</button>').join('') + '</div>' +
     '<input class="input" id="shelfQ" placeholder="서재에서 찾기 (제목·저자·구절)" value="' + esc(ui.shelfQ) + '">' +
+    '<select class="input" id="shelfSort" style="margin-top:8px">' + [['', '정렬: 기본 (읽은·시작한 날짜순)'], ['added', '정렬: 추가한 날짜 최신순'], ['addedOld', '정렬: 추가한 날짜 오래된순'], ['pub', '정렬: 출판년도 최신순'], ['pubOld', '정렬: 출판년도 오래된순'], ['title', '정렬: 제목 가나다순']].map(o => '<option value="' + o[0] + '"' + ((db.settings.shelfSort || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' +
     '<div class="sp"></div><div id="list"></div>';
 }
 function renderShelfList(){
@@ -389,7 +390,13 @@ function renderShelfList(){
   let list = db.books.filter(b => b.status === ui.shelfStatus);
   if (q) list = db.books.filter(b => (b.title + ' ' + authorsText(b) + ' ' + b.publisher + ' ' + (b.category||'') + ' ' + (b.tags||[]).join(' ') + ' ' + (b.highlights||[]).map(h=>h.text).join(' ')).toLowerCase().includes(q));
   const key = b => ui.shelfStatus === 'read' && !q ? (b.endDate || '') : (ui.shelfStatus === 'reading' && !q ? (b.startDate || '') : '');
-  list.sort((a,b) => key(b).localeCompare(key(a)) || (b.addedAt || 0) - (a.addedAt || 0));
+  const so = db.settings.shelfSort || '';
+  if (so === 'added') list.sort((a,b) => (b.addedAt || 0) - (a.addedAt || 0));
+  else if (so === 'addedOld') list.sort((a,b) => (a.addedAt || 0) - (b.addedAt || 0));
+  else if (so === 'pub') list.sort((a,b) => String(b.year || '0').localeCompare(String(a.year || '0')) || (b.addedAt || 0) - (a.addedAt || 0));
+  else if (so === 'pubOld') list.sort((a,b) => String(a.year || '9999').localeCompare(String(b.year || '9999')) || (b.addedAt || 0) - (a.addedAt || 0));
+  else if (so === 'title') list.sort((a,b) => String(a.title || '').localeCompare(String(b.title || ''), 'ko'));
+  else list.sort((a,b) => key(b).localeCompare(key(a)) || (b.addedAt || 0) - (a.addedAt || 0));
   const total = list.length; list = list.slice(0, ui.shelfLimit);
   const el = $('#list'); if (!el) return;
   if (!list.length) { el.innerHTML = '<div class="empty">' + (q ? '검색 결과가 없어요' : '아직 없어요.<br>‘책 찾기’에서 추가해 보세요.') + '</div>'; return; }
@@ -474,7 +481,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 15 (카카오 먼저, 구글은 나중에)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 16 (서재 정렬)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -831,6 +838,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'ssort') { ui.search.sort = t.value; renderResults(); return; }
+  if (t.id === 'shelfSort') { db.settings.shelfSort = t.value; save(); ui.shelfLimit = 100; renderShelfList(); return; }
   if (t.id === 'coverUp') {
     const f = t.files[0], b = getBook(ui.detailId); t.value = '';
     if (!f || !b) return;
