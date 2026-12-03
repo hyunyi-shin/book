@@ -784,7 +784,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 25 (전자도서관 확인)' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 26 (전자도서관 확인 보완)' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -1026,10 +1026,10 @@ function libHtml(b){
   const txt = r => {
     if (r.status === 'available') return '<b style="color:var(--accent)">대출 가능</b>' + r.items.map(x => ' · ' + x.loaned + '/' + x.copies + (x.reserved ? ' (예약 ' + x.reserved + ')' : '')).join('');
     if (r.status === 'loaned') return '<b>대출 중</b>' + r.items.map(x => ' · ' + x.loaned + '/' + x.copies + ' 예약 ' + x.reserved).join('');
-    if (r.status === 'none') return '<span class="meta">소장 없음</span>';
+    if (r.status === 'none') return '<span class="meta">소장 없음 (조회 성공, 검색 결과 0건)</span>';
     if (r.status === 'similar') return '<span class="meta">같은 제목은 없고 비슷한 책 ' + r.others + '건 — 직접 확인</span>';
     if (r.status === 'error') return '<span class="meta" style="color:var(--warn)">조회 실패 (' + esc(r.error || '') + ')</span>';
-    return '<span class="meta">결과를 읽지 못했어요 — 직접 확인</span>';
+    return '<span class="meta">사이트에는 접속했지만 결과 형식을 읽지 못했어요 — 직접 확인</span>';
   };
   h += L.results.map(r => '<div class="row" style="justify-content:space-between;margin:6px 0"><div>' + esc(r.name) + ' · ' + txt(r) + '</div><a href="' + esc(r.searchUrl) + '" target="_blank" rel="noopener" style="color:var(--accent);font-size:13px;white-space:nowrap">열기 ↗</a></div>').join('');
   return h + '<div class="meta">제목으로 검색한 결과예요. 판이 다르면 달라질 수 있어요.</div>';

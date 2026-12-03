@@ -152,7 +152,7 @@ async function libOne(id, lib, title) {
     }
     out.items = items.filter(x => x.match);
     out.others = items.length - out.items.length;
-    if (out.total === 0) out.status = 'none';
+    if (out.total === 0 || /검색\s*결과가\s*없습니다/.test(t)) out.status = 'none';
     else if (out.items.length) out.status = out.items.some(x => x.loaned < x.copies) ? 'available' : 'loaned';
     else if (items.length) out.status = 'similar';
     else out.status = out.total == null ? 'unknown' : 'none';
