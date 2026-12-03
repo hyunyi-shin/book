@@ -473,7 +473,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 7 (서버 저장)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 8 (표지 재시도)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -483,7 +483,7 @@ function settingsHtml(){
     '<button class="btn pri" data-act="importCsv">북플립 CSV 불러오기</button>' +
     '<input type="file" id="importCsvFile" accept=".csv,text/csv,text/plain" hidden></div>' +
     '<h2>표지</h2><div class="card">' +
-    '<div class="meta" style="margin-bottom:10px">ISBN이 있는데 표지가 없는 책 ' + db.books.filter(b => !b.cover && b.isbn && !b.coverTried).length + '권의 표지를 차례로 가져와요. 누르면 화면이 꺼지지 않게 유지하면서 자동으로 진행해요. 충전기에 꽂고 앱을 켜 둔 채 두세요. 한도에 걸리면 15분씩 쉬며 다시 시도하고, 중간에 멈춰도 앱을 다시 열면 이어서 해요.</div>' +
+    '<div class="meta" style="margin-bottom:10px">ISBN이 있는데 표지가 없는 책 ' + db.books.filter(b => !b.cover && b.isbn && b.coverTried !== 'k').length + '권의 표지를 차례로 가져와요. 누르면 화면이 꺼지지 않게 유지하면서 자동으로 진행해요. 충전기에 꽂고 앱을 켜 둔 채 두세요. 한도에 걸리면 15분씩 쉬며 다시 시도하고, 중간에 멈춰도 앱을 다시 열면 이어서 해요.</div>' +
     '<button class="btn pri" id="coverBtn" data-act="fillCovers">표지 한꺼번에 가져오기</button></div>' +
     '<h2>고급</h2><div class="card">' +
     (SERVER ? '<div class="meta" style="margin-bottom:6px">카카오 키는 서버에 안전하게 보관돼 있어요.</div>' :
@@ -583,7 +583,7 @@ async function keepAwake(on){
 document.addEventListener('visibilitychange', () => { if (coverJob && document.visibilityState === 'visible') keepAwake(true); });
 async function fillCovers(){
   if (coverJob) { coverJob.stop = true; db.settings.coverAuto = false; save(); return; }
-  const todo = db.books.filter(b => !b.cover && b.isbn && !b.coverTried);
+  const todo = db.books.filter(b => !b.cover && b.isbn && b.coverTried !== 'k');
   if (!todo.length) { db.settings.coverAuto = false; save(); toast('가져올 표지가 없어요'); return; }
   coverJob = { stop: false };
   db.settings.coverAuto = true; save();   // 앱을 다시 열면 자동으로 이어서 진행
@@ -602,7 +602,7 @@ async function fillCovers(){
         catch (ke) { kakaoOff = true; }   // 키 오류·한도·브라우저 차단이면 이번에는 구글만 사용
       }
       if (!c) { const d = await gbFetch('q=isbn:' + normIsbn(b.isbn) + '&maxResults=3'); c = (d.items || []).map(v => mapVolume(v).cover).find(Boolean) || ''; }
-      if (c) { b.cover = c; found++; } else b.coverTried = true;
+      if (c) { b.cover = c; found++; } else b.coverTried = kakaoOff ? true : 'k';
       fails = 0; waits = 0;
     } catch (e) {
       if (/너무 많아요/.test(e.message || '')) {
