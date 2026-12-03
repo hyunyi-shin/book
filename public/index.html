@@ -110,7 +110,84 @@ function load(){
   return { books: [], settings: {} };
 }
 let db = load();
-function save(){ try { localStorage.setItem(KEY, JSON.stringify(db)); } catch(e){ toast('저장 실패: 저장 공간이 부족해요'); } }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(db)); } catch(e){ toast('저장 실패: 저장 공간이 부족해요'); } if (SERVER) schedulePush(); }
+
+/* ---------- 서버 동기화 (서버에서 열었을 때만 동작, GitHub Pages에서는 꺼짐) ---------- */
+let SERVER = false, serverRev = 0, pushing = false, pushAgain = false, pushTimer = null, lastPull = 0;
+const hasKakao = () => SERVER || !!db.settings.kakaoKey;
+function setRev(n){ serverRev = n; try { localStorage.setItem('bookshelf.rev', String(n)); } catch(e){} }
+function schedulePush(){ try { localStorage.setItem('bookshelf.dirty', '1'); } catch(e){} clearTimeout(pushTimer); pushTimer = setTimeout(push, 800); }
+async function pull(){
+  const r = await fetch('/api/db', { credentials: 'same-origin' });
+  if (r.status === 401) { showLogin(); return false; }
+  if (!r.ok) throw new Error('불러오기 실패 (' + r.status + ')');
+  const d = await r.json();
+  db = { books: d.books || [], settings: d.settings || {} }; setRev(d.rev || 0); lastPull = Date.now();
+  try { localStorage.setItem(KEY, JSON.stringify(db)); localStorage.removeItem('bookshelf.dirty'); } catch(e){}
+  return true;
+}
+async function push(){
+  if (pushing) { pushAgain = true; return; }
+  pushing = true;
+  try {
+    const r = await fetch('/api/db', { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ rev: serverRev, books: db.books, settings: db.settings }) });
+    if (r.status === 200) { setRev((await r.json()).rev); if (!pushAgain) { try { localStorage.removeItem('bookshelf.dirty'); } catch(e){} } }
+    else if (r.status === 409) { toast('다른 기기에서 먼저 바뀌어서 최신 내용으로 다시 불러왔어요'); await pull(); render(); }
+    else if (r.status === 401) showLogin();
+    else toast('서버 저장 실패 (' + r.status + ')');
+  } catch(e) { toast('서버에 연결할 수 없어요. 이 기기에는 저장돼 있어요'); }
+  pushing = false;
+  if (pushAgain) { pushAgain = false; schedulePush(); }
+}
+function showLogin(msg){
+  let el = document.getElementById('login');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'login';
+    el.style.cssText = 'position:fixed;inset:0;z-index:99;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px';
+    el.innerHTML = '<form id="loginForm" style="width:100%;max-width:320px;text-align:center"><div style="font-size:22px;font-weight:700;margin-bottom:18px">내 서재</div>' +
+      '<input class="input" id="loginPw" type="password" placeholder="비밀번호" autocomplete="current-password" style="width:100%;box-sizing:border-box">' +
+      '<div id="loginErr" style="color:var(--warn);min-height:20px;margin:8px 0;font-size:14px"></div>' +
+      '<button class="btn pri" type="submit" style="width:100%">들어가기</button></form>';
+    document.body.appendChild(el);
+    el.querySelector('form').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const pw = el.querySelector('#loginPw').value, err = el.querySelector('#loginErr');
+      err.textContent = '';
+      try {
+        const r = await fetch('/api/login', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok) { el.remove(); await boot(); } else err.textContent = d.error || '로그인 실패';
+      } catch(e) { err.textContent = '서버에 연결할 수 없어요'; }
+    });
+  }
+  if (msg) el.querySelector('#loginErr').textContent = msg;
+}
+let started = false;
+function start(){
+  if (started) { render(); return; }
+  started = true;
+  render();
+  window.addEventListener('pagehide', () => { try { save(); } catch(e){} });
+  if (db.settings.coverAuto) setTimeout(() => { if (!coverJob) fillCovers(); }, 1500);
+  document.addEventListener('visibilitychange', () => {
+    if (!SERVER || document.hidden || pushing || localStorage.getItem('bookshelf.dirty') || Date.now() - lastPull < 60000) return;
+    const a = document.activeElement; if (a && /INPUT|TEXTAREA/.test(a.tagName)) return;
+    pull().then(ok => { if (ok) render(); }).catch(() => {});
+  });
+}
+async function boot(){
+  try {
+    const r = await fetch('/api/me', { credentials: 'same-origin' });
+    if (r.status === 200 || r.status === 401) SERVER = true;
+    if (r.status === 401) { showLogin(); return; }
+    if (r.status === 200) {
+      if (localStorage.getItem('bookshelf.dirty')) { setRev(Number(localStorage.getItem('bookshelf.rev')) || 0); await push(); }
+      else await pull();
+    }
+  } catch(e) { /* 서버가 없거나 오프라인: 이 기기 저장본으로 시작 */ }
+  start();
+}
 const getBook = id => db.books.find(b => b.id === id);
 
 /* ---------- 상태 ---------- */
@@ -180,8 +257,11 @@ function mapKakao(d){
   };
 }
 async function kakaoFetch(q, page){
-  const r = await fetch('https://dapi.kakao.com/v3/search/book?query=' + encodeURIComponent(q) + '&size=50&page=' + page,
-    { headers: { Authorization: 'KakaoAK ' + db.settings.kakaoKey } });
+  const r = SERVER
+    ? await fetch('/api/kakao?query=' + encodeURIComponent(q) + '&size=50&page=' + page, { credentials: 'same-origin' })
+    : await fetch('https://dapi.kakao.com/v3/search/book?query=' + encodeURIComponent(q) + '&size=50&page=' + page,
+        { headers: { Authorization: 'KakaoAK ' + db.settings.kakaoKey } });
+  if (r.status === 401 && SERVER) { showLogin('다시 로그인해 주세요'); throw new Error('로그인이 필요해요'); }
   if (r.status === 401) throw new Error('카카오 키가 올바르지 않아요 (401)');
   if (r.status === 429) throw new Error('카카오 요청 한도에 걸렸어요 (429)');
   if (!r.ok) throw new Error('카카오 검색 실패 (' + r.status + ')');
@@ -200,7 +280,7 @@ async function runSearch(more){
   s.loading = true; s.err = ''; renderResults();
   const isbn = normIsbn(q);
   const isIsbn = /^[0-9Xx\-\s]+$/.test(q) && (isbn.length === 10 || isbn.length === 13);
-  const useKakao = !!db.settings.kakaoKey && (s.lang === '' || s.lang === 'ko') && !s.kDone;
+  const useKakao = hasKakao() && (s.lang === '' || s.lang === 'ko') && !s.kDone;
   const useGoogle = !s.done;
   const seenG = new Set(s.items.map(x => x.gid)), seenI = new Set(s.items.map(x => x.isbn).filter(Boolean));
   const add = x => { if (seenG.has(x.gid) || (x.isbn && seenI.has(x.isbn))) return; seenG.add(x.gid); if (x.isbn) seenI.add(x.isbn); s.items.push(x); };
@@ -231,7 +311,7 @@ async function enrichDescription(b){
   const cands = [], covers = [];
   const isbn = normIsbn(b.isbn);
   const tasks = []; let kcover = '';
-  if (isbn && db.settings.kakaoKey) {
+  if (isbn && hasKakao()) {
     tasks.push(kakaoFetch(isbn, 1).then(d => {
       (d.documents || []).forEach(x => { const m = mapKakao(x); if (m.description) cands.push({ src:'카카오', text: m.description }); if (m.cover && !kcover) kcover = m.cover; });
     }).catch(()=>{}));
@@ -393,7 +473,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 6 (카카오 표지)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 7 (서버 저장)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -406,11 +486,12 @@ function settingsHtml(){
     '<div class="meta" style="margin-bottom:10px">ISBN이 있는데 표지가 없는 책 ' + db.books.filter(b => !b.cover && b.isbn && !b.coverTried).length + '권의 표지를 차례로 가져와요. 누르면 화면이 꺼지지 않게 유지하면서 자동으로 진행해요. 충전기에 꽂고 앱을 켜 둔 채 두세요. 한도에 걸리면 15분씩 쉬며 다시 시도하고, 중간에 멈춰도 앱을 다시 열면 이어서 해요.</div>' +
     '<button class="btn pri" id="coverBtn" data-act="fillCovers">표지 한꺼번에 가져오기</button></div>' +
     '<h2>고급</h2><div class="card">' +
+    (SERVER ? '<div class="meta" style="margin-bottom:6px">카카오 키는 서버에 안전하게 보관돼 있어요.</div>' :
     '<div class="lbl" style="margin-top:0">카카오 REST API 키 (한국 책 검색용)</div>' +
-    '<input class="input" id="kakaoKey" placeholder="developers.kakao.com에서 발급" value="' + esc(db.settings.kakaoKey || '') + '">' +
+    '<input class="input" id="kakaoKey" placeholder="developers.kakao.com에서 발급" value="' + esc(db.settings.kakaoKey || '') + '">') +
     '<div class="lbl">Google Books API 키 (선택)</div>' +
     '<input class="input" id="gkey" placeholder="검색이 자주 막힐 때만 입력" value="' + esc(db.settings.gkey || '') + '">' +
-    '<div class="row" style="margin-top:10px"><button class="btn" data-act="persist">저장소 유지 요청</button></div></div>';
+    '<div class="row" style="margin-top:10px"><button class="btn" data-act="persist">저장소 유지 요청</button>' + (SERVER ? ' <button class="btn" data-act="logout">로그아웃</button>' : '') + '</div></div>';
 }
 function download(name, text, type){
   const blob = new Blob([text], { type });
@@ -507,7 +588,7 @@ async function fillCovers(){
   coverJob = { stop: false };
   db.settings.coverAuto = true; save();   // 앱을 다시 열면 자동으로 이어서 진행
   await keepAwake(true);
-  let done = 0, found = 0, fails = 0, waits = 0, reason = '', kakaoOff = !db.settings.kakaoKey;
+  let done = 0, found = 0, fails = 0, waits = 0, reason = '', kakaoOff = !hasKakao();
   const setLabel = t => { const el = $('#coverBtn'); if (el) el.textContent = t; };
   const label = () => setLabel('가져오는 중 ' + done + '/' + todo.length + ' · 표지 ' + found + '개 (누르면 중지)');
   label();
@@ -699,6 +780,9 @@ document.addEventListener('click', async e => {
     case 'importJson': $('#importFile').click(); break;
     case 'importCsv': $('#importCsvFile').click(); break;
     case 'fillCovers': fillCovers(); break;
+    case 'logout':
+      fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }).finally(() => { try { localStorage.removeItem(KEY); localStorage.removeItem('bookshelf.dirty'); } catch(e){} location.reload(); });
+      break;
     case 'persist':
       if (navigator.storage && navigator.storage.persist) { const ok = await navigator.storage.persist(); toast(ok ? '저장소 유지가 허용됐어요' : '브라우저가 허용하지 않았어요'); }
       else toast('이 브라우저는 지원하지 않아요');
@@ -734,9 +818,7 @@ document.addEventListener('submit', e => {
   if (e.target.id === 'sform') { e.preventDefault(); const q = $('#sq'); ui.search.q = q.value; q.blur(); runSearch(false); }
 });
 /* ---------- 시작 ---------- */
-render();
-window.addEventListener('pagehide', () => { try { save(); } catch(e){} });
-if (db.settings.coverAuto) setTimeout(() => { if (!coverJob) fillCovers(); }, 1500);
+boot();
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 }
