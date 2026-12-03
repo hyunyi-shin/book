@@ -474,7 +474,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 10 (ISBN 정확 검색)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 11 (표지 제목 보강)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -599,7 +599,14 @@ async function fillCovers(){
     try {
       let c = '';
       if (!kakaoOff) {
-        try { const kd = await kakaoFetch(normIsbn(b.isbn), 1, 'isbn'); c = (kd.documents || []).map(x => mapKakao(x).cover).find(Boolean) || ''; if (c) kHit++; else kNone++; }
+        try { const ni = normIsbn(b.isbn);
+          let docs = (await kakaoFetch(ni, 1, 'isbn')).documents || [], n1 = docs.length, n2 = -1;
+          if (!docs.length && b.title) {   // ISBN으로 못 찾으면 제목으로 찾고 ISBN이 같은 것만 인정
+            const td = (await kakaoFetch(b.title, 1, 'title')).documents || []; n2 = td.length;
+            docs = td.filter(d => String(d.isbn || '').replace(/-/g, '').includes(ni));
+          }
+          c = docs.map(x => mapKakao(x).cover).find(Boolean) || '';
+          if (c) kHit++; else { kNone++; if (kNone <= 2) toast('카카오 없음: ' + (b.title || '').slice(0, 12) + ' · ISBN ' + ni + ' → ISBN검색 ' + n1 + '건, 제목검색 ' + n2 + '건' + (docs.length ? ', 표지없음' : '')); } }
         catch (ke) { kakaoOff = true; kakaoErr = ke.message || '오류'; toast('카카오 사용 불가: ' + kakaoErr + ' (구글로 대신 진행)'); }   // 키 오류·한도·브라우저 차단이면 이번에는 구글만 사용
       }
       if (!c) { const d = await gbFetch('q=isbn:' + normIsbn(b.isbn) + '&maxResults=3'); c = (d.items || []).map(v => mapVolume(v).cover).find(Boolean) || ''; }
