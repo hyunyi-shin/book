@@ -510,7 +510,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 20 (부제·판 표기 제거)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 21 (문구 정리)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -733,8 +733,7 @@ function renderDetail(){
       (b.isbn ? '<div class="meta">ISBN ' + esc(b.isbn) + '</div>' : '') +
       '<div style="margin-top:6px">' + [b.category, b.ebook ? '이북' : '', b.owned ? '소장' : '', b.source].concat(b.tags || []).filter(Boolean).map(x => '<span class="tag">' + esc(x) + '</span>').join('') + '</div></div></div>';
   }
-  h += '<div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn" data-act="coverUp">표지 사진 올리기</button><button class="btn" data-act="enrich">표지·소개 더 찾기</button>' + (b.cover ? '<button class="btn" data-act="coverDel">표지 지우기</button>' : '') + '<input type="file" id="coverUp" accept="image/*" hidden></div>' +
-    (b.coverGuess ? '<div class="meta" style="margin-top:4px">다른 판의 표지일 수 있어요</div>' : '');
+  h += '<div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn" data-act="coverUp">표지 사진 올리기</button><button class="btn" data-act="enrich">표지·소개 더 찾기</button>' + (b.cover ? '<button class="btn" data-act="coverDel">표지 지우기</button>' : '') + '<input type="file" id="coverUp" accept="image/*" hidden></div>';
   h += '<div class="lbl">상태</div><div class="seg">' + ['want','reading','read'].map(s => '<button class="' + (b.status === s ? 'on' : '') + '" data-act="status" data-v="' + s + '">' + STATUS[s] + '</button>').join('') + '</div>';
   if (b.status !== 'want') {
     h += '<div class="grid2"><div><div class="lbl">시작일</div><input class="input" type="date" data-f="startDate" value="' + esc(b.startDate) + '"></div>' +
@@ -822,7 +821,7 @@ document.addEventListener('click', async e => {
       if (!r) { toast('다른 소개·표지를 찾지 못했어요'); }
       else {
         const msgs = [];
-        if (!b.cover && r.cover) { b.cover = r.cover; if (r.guess) b.coverGuess = true; msgs.push(r.guess ? '표지(다른 판일 수 있어요)' : '표지'); }
+        if (!b.cover && r.cover) { b.cover = r.cover; if (r.guess) b.coverGuess = true; msgs.push('표지'); }
         if (r.text.length > (b.description || '').length) { b.description = r.text; ui.descOpen = true; msgs.push('소개'); }
         save(); toast(msgs.length ? r.src + '에서 ' + msgs.join('·') + '를 가져왔어요' : '지금 소개가 이미 가장 길어요 (' + r.src + ' 확인)');
       }
