@@ -474,7 +474,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 13 (표지 사진 올리기)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 14 (카카오 재시도)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -589,7 +589,7 @@ async function fillCovers(){
   coverJob = { stop: false };
   db.settings.coverAuto = true; save();   // 앱을 다시 열면 자동으로 이어서 진행
   await keepAwake(true);
-  let done = 0, found = 0, fails = 0, waits = 0, reason = '', kakaoOff = !hasKakao(), kakaoErr = '', kHit = 0, kNone = 0, kGuess = 0;
+  let done = 0, found = 0, fails = 0, waits = 0, reason = '', kakaoOff = !hasKakao(), kakaoErr = '', kHit = 0, kNone = 0, kGuess = 0, kakaoFails = 0;
   const setLabel = t => { const el = $('#coverBtn'); if (el) el.textContent = t; };
   const label = () => setLabel('가져오는 중 ' + done + '/' + todo.length + ' · 표지 ' + found + '개 (카카오 ' + kHit + '/다른판 ' + kGuess + '/없음 ' + kNone + ') (누르면 중지)');
   label();
@@ -611,12 +611,17 @@ async function fillCovers(){
               if (docs.map(x => mapKakao(x).cover).find(Boolean)) guess = true;
             }
           }
+          kakaoFails = 0;
           c = docs.map(x => mapKakao(x).cover).find(Boolean) || '';
           if (c && guess) { b.coverGuess = true; kGuess++; }
           if (c) kHit++; else { kNone++; if (kNone <= 2) toast('카카오 없음: ' + (b.title || '').slice(0, 12) + ' · ISBN ' + ni + ' → ISBN검색 ' + n1 + '건, 제목검색 ' + n2 + '건' + (docs.length ? ', 표지없음' : '')); } }
-        catch (ke) { kakaoOff = true; kakaoErr = ke.message || '오류'; toast('카카오 사용 불가: ' + kakaoErr + ' (구글로 대신 진행)'); }   // 키 오류·한도·브라우저 차단이면 이번에는 구글만 사용
+        catch (ke) {   // 한 번 실패했다고 끄지 않고 잠깐 쉬고 같은 책을 다시, 연속 3번 실패하면 구글로 전환
+          kakaoErr = ke.message || '오류'; kakaoFails++;
+          if (kakaoFails >= 3) { kakaoOff = true; toast('카카오 사용 불가: ' + kakaoErr + ' (구글로 대신 진행)'); }
+          else { setLabel('카카오 오류: ' + kakaoErr + ' · 잠시 후 다시 시도'); await sleep(2500); i--; continue; }
+        }   // 키 오류·한도·브라우저 차단이면 이번에는 구글만 사용
       }
-      if (!c) { const d = await gbFetch('q=isbn:' + normIsbn(b.isbn) + '&maxResults=3'); c = (d.items || []).map(v => mapVolume(v).cover).find(Boolean) || ''; }
+      if (!c && kakaoOff) { const d = await gbFetch('q=isbn:' + normIsbn(b.isbn) + '&maxResults=3'); c = (d.items || []).map(v => mapVolume(v).cover).find(Boolean) || ''; }
       if (c) { b.cover = c; found++; } else b.coverTried = kakaoOff ? true : 'k';
       fails = 0; waits = 0;
     } catch (e) {
