@@ -474,7 +474,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 12 (다른 판 표지)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 13 (표지 사진 올리기)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -674,7 +674,7 @@ function renderDetail(){
       '<div><div class="lbl">출판년도</div><input class="input" data-f="year" inputmode="numeric" value="' + esc(b.year) + '"></div>' +
       '<div><div class="lbl">ISBN</div><input class="input" data-f="isbn" value="' + esc(b.isbn) + '"></div>' +
       '<div><div class="lbl">쪽수</div><input class="input" data-f="pageCount" inputmode="numeric" value="' + esc(b.pageCount) + '"></div></div>' +
-      '<div class="lbl">표지 이미지 주소</div><input class="input" data-f="cover" value="' + esc(b.cover) + '">' +
+      '<div class="lbl">표지 이미지 주소</div><input class="input" data-f="cover" value="' + esc(String(b.cover || '').startsWith('data:') ? '' : b.cover) + '" placeholder="' + (String(b.cover || '').startsWith('data:') ? '(직접 올린 표지가 있어요)' : '') + '">' +
       '<div class="grid2"><div><div class="lbl">분야</div><input class="input" data-f="category" value="' + esc(b.category || '') + '"></div>' +
       '<div><div class="lbl">책과의 만남</div><input class="input" data-f="source" value="' + esc(b.source || '') + '" placeholder="도서관 대여 등"></div></div>' +
       '<div class="lbl">태그 (쉼표로 구분)</div><input class="input" data-f="tags" value="' + esc((b.tags || []).join(', ')) + '">';
@@ -685,6 +685,8 @@ function renderDetail(){
       (b.isbn ? '<div class="meta">ISBN ' + esc(b.isbn) + '</div>' : '') +
       '<div style="margin-top:6px">' + [b.category, b.ebook ? '이북' : '', b.owned ? '소장' : '', b.source].concat(b.tags || []).filter(Boolean).map(x => '<span class="tag">' + esc(x) + '</span>').join('') + '</div></div></div>';
   }
+  h += '<div class="row" style="margin-top:8px"><button class="btn" data-act="coverUp">표지 사진 올리기</button>' + (b.cover ? '<button class="btn" data-act="coverDel">표지 지우기</button>' : '') + '<input type="file" id="coverUp" accept="image/*" hidden></div>' +
+    (b.coverGuess ? '<div class="meta" style="margin-top:4px">다른 판의 표지일 수 있어요</div>' : '');
   h += '<div class="lbl">상태</div><div class="seg">' + ['want','reading','read'].map(s => '<button class="' + (b.status === s ? 'on' : '') + '" data-act="status" data-v="' + s + '">' + STATUS[s] + '</button>').join('') + '</div>';
   if (b.status !== 'want') {
     h += '<div class="grid2"><div><div class="lbl">시작일</div><input class="input" type="date" data-f="startDate" value="' + esc(b.startDate) + '"></div>' +
@@ -763,6 +765,8 @@ document.addEventListener('click', async e => {
     case 'descToggle': ui.descOpen = !ui.descOpen; renderDetail(); break;
     case 'editDesc': ui.editDesc = true; renderDetail(); break;
     case 'cancelDesc': ui.editDesc = false; renderDetail(); break;
+    case 'coverUp': $('#coverUp').click(); break;
+    case 'coverDel': if (b) { b.cover = ''; delete b.coverGuess; delete b.coverOwn; b.coverTried = 'k'; save(); renderDetail(); } break;
     case 'saveDesc': if (b) { b.description = $('#descEdit').value.trim(); save(); ui.editDesc = false; renderDetail(); } break;
     case 'enrich': if (b) {
       t.disabled = true; t.textContent = '찾는 중…';
@@ -816,6 +820,20 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'ssort') { ui.search.sort = t.value; renderResults(); return; }
+  if (t.id === 'coverUp') {
+    const f = t.files[0], b = getBook(ui.detailId); t.value = '';
+    if (!f || !b) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => {
+      const w = Math.min(400, img.width), hgt = Math.round(img.height * w / img.width);
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = hgt;
+      cv.getContext('2d').drawImage(img, 0, 0, w, hgt); URL.revokeObjectURL(url);
+      b.cover = cv.toDataURL('image/jpeg', 0.82); b.coverOwn = true; delete b.coverGuess;
+      save(); renderDetail(); toast('표지를 올렸어요');
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); toast('이 사진은 읽을 수 없어요'); };
+    img.src = url; return;
+  }
   if (t.id === 'importFile') { if (t.files[0]) importJson(t.files[0]); t.value = ''; return; }
   if (t.id === 'importCsvFile') { if (t.files[0]) importBookflip(t.files[0]); t.value = ''; return; }
   if (t.dataset && t.dataset.f) {
