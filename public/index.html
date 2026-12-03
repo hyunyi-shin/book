@@ -256,10 +256,11 @@ function mapKakao(d){
     description: d.contents || '', pageCount: '', lang: 'ko'
   };
 }
-async function kakaoFetch(q, page){
+async function kakaoFetch(q, page, target){
+  const tg = target ? '&target=' + target : '';
   const r = SERVER
-    ? await fetch('/api/kakao?query=' + encodeURIComponent(q) + '&size=50&page=' + page, { credentials: 'same-origin' })
-    : await fetch('https://dapi.kakao.com/v3/search/book?query=' + encodeURIComponent(q) + '&size=50&page=' + page,
+    ? await fetch('/api/kakao?query=' + encodeURIComponent(q) + '&size=50&page=' + page + tg, { credentials: 'same-origin' })
+    : await fetch('https://dapi.kakao.com/v3/search/book?query=' + encodeURIComponent(q) + '&size=50&page=' + page + tg,
         { headers: { Authorization: 'KakaoAK ' + db.settings.kakaoKey } });
   if (r.status === 401 && SERVER) { showLogin('다시 로그인해 주세요'); throw new Error('로그인이 필요해요'); }
   if (r.status === 401) throw new Error('카카오 키가 올바르지 않아요 (401)');
@@ -285,7 +286,7 @@ async function runSearch(more){
   const seenG = new Set(s.items.map(x => x.gid)), seenI = new Set(s.items.map(x => x.isbn).filter(Boolean));
   const add = x => { if (seenG.has(x.gid) || (x.isbn && seenI.has(x.isbn))) return; seenG.add(x.gid); if (x.isbn) seenI.add(x.isbn); s.items.push(x); };
   const jobs = [], kList = [], gList = [];
-  if (useKakao) jobs.push(kakaoFetch(isIsbn ? isbn : q, s.kPage).then(d => {
+  if (useKakao) jobs.push(kakaoFetch(isIsbn ? isbn : q, s.kPage, isIsbn ? 'isbn' : '').then(d => {
     (d.documents || []).forEach(x => kList.push(mapKakao(x)));
     s.kDone = !!(d.meta && d.meta.is_end); s.kPage++;
   }).catch(e => {
@@ -312,7 +313,7 @@ async function enrichDescription(b){
   const isbn = normIsbn(b.isbn);
   const tasks = []; let kcover = '';
   if (isbn && hasKakao()) {
-    tasks.push(kakaoFetch(isbn, 1).then(d => {
+    tasks.push(kakaoFetch(isbn, 1, 'isbn').then(d => {
       (d.documents || []).forEach(x => { const m = mapKakao(x); if (m.description) cands.push({ src:'카카오', text: m.description }); if (m.cover && !kcover) kcover = m.cover; });
     }).catch(()=>{}));
   }
@@ -473,7 +474,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 9 (표지 오류 표시)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 10 (ISBN 정확 검색)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -588,9 +589,9 @@ async function fillCovers(){
   coverJob = { stop: false };
   db.settings.coverAuto = true; save();   // 앱을 다시 열면 자동으로 이어서 진행
   await keepAwake(true);
-  let done = 0, found = 0, fails = 0, waits = 0, reason = '', kakaoOff = !hasKakao(), kakaoErr = '';
+  let done = 0, found = 0, fails = 0, waits = 0, reason = '', kakaoOff = !hasKakao(), kakaoErr = '', kHit = 0, kNone = 0;
   const setLabel = t => { const el = $('#coverBtn'); if (el) el.textContent = t; };
-  const label = () => setLabel('가져오는 중 ' + done + '/' + todo.length + ' · 표지 ' + found + '개 (누르면 중지)');
+  const label = () => setLabel('가져오는 중 ' + done + '/' + todo.length + ' · 표지 ' + found + '개 (카카오 ' + kHit + '/없음 ' + kNone + ') (누르면 중지)');
   label();
   for (let i = 0; i < todo.length; i++) {
     const b = todo[i];
@@ -598,7 +599,7 @@ async function fillCovers(){
     try {
       let c = '';
       if (!kakaoOff) {
-        try { const kd = await kakaoFetch(normIsbn(b.isbn), 1); c = (kd.documents || []).map(x => mapKakao(x).cover).find(Boolean) || ''; }
+        try { const kd = await kakaoFetch(normIsbn(b.isbn), 1, 'isbn'); c = (kd.documents || []).map(x => mapKakao(x).cover).find(Boolean) || ''; if (c) kHit++; else kNone++; }
         catch (ke) { kakaoOff = true; kakaoErr = ke.message || '오류'; toast('카카오 사용 불가: ' + kakaoErr + ' (구글로 대신 진행)'); }   // 키 오류·한도·브라우저 차단이면 이번에는 구글만 사용
       }
       if (!c) { const d = await gbFetch('q=isbn:' + normIsbn(b.isbn) + '&maxResults=3'); c = (d.items || []).map(v => mapVolume(v).cover).find(Boolean) || ''; }

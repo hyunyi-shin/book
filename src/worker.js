@@ -118,7 +118,8 @@ async function kakao(url, env) {
   if (!q) return json({ error: 'query 필요' }, 400);
   const page = Math.min(50, Math.max(1, Number(url.searchParams.get('page')) || 1));
   const size = Math.min(50, Math.max(1, Number(url.searchParams.get('size')) || 50));
-  const r = await fetch('https://dapi.kakao.com/v3/search/book?query=' + encodeURIComponent(q) + '&size=' + size + '&page=' + page,
+  const target = ['title', 'isbn', 'publisher', 'person'].includes(url.searchParams.get('target')) ? '&target=' + url.searchParams.get('target') : '';
+  const r = await fetch('https://dapi.kakao.com/v3/search/book?query=' + encodeURIComponent(q) + '&size=' + size + '&page=' + page + target,
     { headers: { Authorization: 'KakaoAK ' + env.KAKAO_REST_KEY } });
   return new Response(await r.text(), { status: r.status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
