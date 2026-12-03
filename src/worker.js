@@ -124,6 +124,48 @@ async function kakao(url, env) {
   return new Response(await r.text(), { status: r.status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
+
+// 전자도서관 소장·대출 현황 조회 (교보 전자도서관 플랫폼 공통 검색 주소)
+const LIBS = {
+  ddm: { name: '동대문구립', base: 'https://e-book.l4d.or.kr' },
+};
+const normT = x => String(x || '').toLowerCase().replace(/[\s\-:·,.()\[\]!?'"~]/g, '');
+function textOf(html) {
+  return html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ').trim();
+}
+async function libOne(id, lib, title) {
+  const searchUrl = lib.base + '/elibrary-front/search/searchList.ink?schClst=all&schDvsn=000&schTxt=' + encodeURIComponent(title);
+  const out = { id, name: lib.name, searchUrl };
+  try {
+    const r = await fetch(searchUrl, { headers: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', 'accept-language': 'ko-KR,ko;q=0.9' } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const t = textOf(await r.text());
+    const m = t.match(/총\s*(\d+)\s*개\s*의\s*자료/);
+    out.total = m ? Number(m[1]) : null;
+    const re = /대출\s*:\s*(\d+)\s*\/\s*(\d+)\s*예약\s*:\s*(\d+)/g;
+    const key = normT(title); let prev = m ? m.index + m[0].length : 0, mm; const items = [];
+    while ((mm = re.exec(t))) {
+      const chunk = t.slice(prev, mm.index); prev = mm.index + mm[0].length;
+      items.push({ match: normT(chunk).includes(key), loaned: Number(mm[1]), copies: Number(mm[2]), reserved: Number(mm[3]) });
+    }
+    out.items = items.filter(x => x.match);
+    out.others = items.length - out.items.length;
+    if (out.total === 0) out.status = 'none';
+    else if (out.items.length) out.status = out.items.some(x => x.loaned < x.copies) ? 'available' : 'loaned';
+    else if (items.length) out.status = 'similar';
+    else out.status = out.total == null ? 'unknown' : 'none';
+  } catch (e) { out.status = 'error'; out.error = String(e && e.message || e); }
+  return out;
+}
+async function library(url) {
+  const title = (url.searchParams.get('title') || '').trim();
+  if (!title) return json({ error: 'title 필요' }, 400);
+  const ids = (url.searchParams.get('libs') || Object.keys(LIBS).join(',')).split(',').filter(x => LIBS[x]);
+  return json({ title, results: await Promise.all(ids.map(id => libOne(id, LIBS[id], title))) });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -142,6 +184,7 @@ export default {
       if (url.pathname === '/api/db' && req.method === 'GET') return await getDb(env);
       if (url.pathname === '/api/db' && req.method === 'PUT') return await putDb(req, env);
       if (url.pathname === '/api/kakao' && req.method === 'GET') return await kakao(url, env);
+      if (url.pathname === '/api/library' && req.method === 'GET') return await library(url);
       return json({ error: 'not found' }, 404);
     } catch (e) {
       return json({ error: 'server error', detail: String(e && e.message || e) }, 500);

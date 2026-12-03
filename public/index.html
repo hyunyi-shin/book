@@ -784,7 +784,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 24 (가격 추가)' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 25 (전자도서관 확인)' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -1015,6 +1015,36 @@ function importJson(file){
   r.readAsText(file);
 }
 
+/* ---------- 전자도서관 소장 확인 ---------- */
+const libState = {};   // 책 id → { loading, results, err }
+function libHtml(b){
+  const L = libState[b.id];
+  let h = '<h2>전자도서관</h2>';
+  if (!L) return h + '<button class="btn sm" data-act="libCheck">내 전자도서관에서 찾아보기</button>';
+  if (L.loading) return h + '<div class="meta">찾는 중…</div>';
+  if (L.err) return h + '<div class="meta" style="color:var(--warn)">' + esc(L.err) + '</div><button class="btn sm" style="margin-top:6px" data-act="libCheck">다시 시도</button>';
+  const txt = r => {
+    if (r.status === 'available') return '<b style="color:var(--accent)">대출 가능</b>' + r.items.map(x => ' · ' + x.loaned + '/' + x.copies + (x.reserved ? ' (예약 ' + x.reserved + ')' : '')).join('');
+    if (r.status === 'loaned') return '<b>대출 중</b>' + r.items.map(x => ' · ' + x.loaned + '/' + x.copies + ' 예약 ' + x.reserved).join('');
+    if (r.status === 'none') return '<span class="meta">소장 없음</span>';
+    if (r.status === 'similar') return '<span class="meta">같은 제목은 없고 비슷한 책 ' + r.others + '건 — 직접 확인</span>';
+    if (r.status === 'error') return '<span class="meta" style="color:var(--warn)">조회 실패 (' + esc(r.error || '') + ')</span>';
+    return '<span class="meta">결과를 읽지 못했어요 — 직접 확인</span>';
+  };
+  h += L.results.map(r => '<div class="row" style="justify-content:space-between;margin:6px 0"><div>' + esc(r.name) + ' · ' + txt(r) + '</div><a href="' + esc(r.searchUrl) + '" target="_blank" rel="noopener" style="color:var(--accent);font-size:13px;white-space:nowrap">열기 ↗</a></div>').join('');
+  return h + '<div class="meta">제목으로 검색한 결과예요. 판이 다르면 달라질 수 있어요.</div>';
+}
+async function libCheck(b){
+  libState[b.id] = { loading: true }; renderDetail();
+  try {
+    const r = await fetch('/api/library?title=' + encodeURIComponent(baseTitle(b.title)), { credentials: 'same-origin' });
+    if (r.status === 401) { showLogin('다시 로그인해 주세요'); throw new Error('로그인이 필요해요'); }
+    if (!r.ok) throw new Error('조회 실패 (' + r.status + ')');
+    libState[b.id] = { results: (await r.json()).results || [] };
+  } catch (e) { libState[b.id] = { err: e.message || '조회 실패' }; }
+  renderDetail();
+}
+
 /* ---------- 상세 화면 ---------- */
 function renderDetail(){
   const el = $('#sheet');
@@ -1062,7 +1092,8 @@ function renderDetail(){
       (long ? '<button class="btn sm" style="margin-top:8px" data-act="descToggle">' + (ui.descOpen ? '접기' : '더 보기') + '</button> ' : '')
       : '<div class="meta">저장된 소개가 없어요.</div>';
     h += '<div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn sm" data-act="editDesc">소개 직접 입력</button></div>' +
-      '<div class="links">' + extLinks(b).map(l => '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + l[0] + ' ↗</a>').join('') + '</div>';
+      '<div class="links">' + extLinks(b).map(l => '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + l[0] + ' ↗</a>').join('') + '</div>' +
+      libHtml(b);
   }
 
   /* 구절 */
@@ -1170,6 +1201,7 @@ document.addEventListener('click', async e => {
     case 'importCsv': $('#importCsvFile').click(); break;
     case 'fillCovers': fillCovers(); break;
     case 'fillPrices': fillPrices(); break;
+    case 'libCheck': if (b) libCheck(b); break;
     case 'logout':
       fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }).finally(() => { try { localStorage.removeItem(KEY); localStorage.removeItem('bookshelf.dirty'); } catch(e){} location.reload(); });
       break;
