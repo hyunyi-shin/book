@@ -117,7 +117,7 @@ const getBook = id => db.books.find(b => b.id === id);
 const ui = {
   tab: 'shelf', shelfStatus: 'reading', shelfQ: '', quotesQ: '',
   shelfLimit: 100, detailId: null, editMeta: false, descOpen: false, editDesc: false, editHl: null,
-  search: { q:'', lang:'', filter:'', sort:'rel', items:[], start:0, total:0, loading:false, err:'', done:false, openId:null }
+  search: { q:'', lang:'', filter:'', sort:'rel', items:[], start:0, total:0, loading:false, err:'', done:false, openId:null, kPage:1, kDone:false, note:'' }
 };
 
 /* ---------- 책 데이터 ---------- */
@@ -169,6 +169,24 @@ function mapVolume(v){
     description: stripHtml(i.description), pageCount: i.pageCount || '', lang: i.language || ''
   };
 }
+function mapKakao(d){
+  const isbns = String(d.isbn || '').split(/\s+/).filter(Boolean);
+  const isbn = isbns.find(x => x.length === 13) || isbns[0] || '';
+  const tr = (d.translators || []).map(t => t + ' 옮김');
+  return {
+    gid: 'kakao:' + (isbn || d.title), title: d.title || '', authors: (d.authors || []).concat(tr),
+    publisher: d.publisher || '', year: (d.datetime || '').slice(0, 4), isbn, cover: (d.thumbnail || '').replace(/^http:/, 'https:'),
+    description: d.contents || '', pageCount: '', lang: 'ko'
+  };
+}
+async function kakaoFetch(q, page){
+  const r = await fetch('https://dapi.kakao.com/v3/search/book?query=' + encodeURIComponent(q) + '&size=50&page=' + page,
+    { headers: { Authorization: 'KakaoAK ' + db.settings.kakaoKey } });
+  if (r.status === 401) throw new Error('카카오 키가 올바르지 않아요 (401)');
+  if (r.status === 429) throw new Error('카카오 요청 한도에 걸렸어요 (429)');
+  if (!r.ok) throw new Error('카카오 검색 실패 (' + r.status + ')');
+  return r.json();
+}
 async function gbFetch(params){
   const key = db.settings.gkey ? '&key=' + encodeURIComponent(db.settings.gkey) : '';
   const r = await fetch('https://www.googleapis.com/books/v1/volumes?' + params + key);
@@ -178,21 +196,34 @@ async function gbFetch(params){
 async function runSearch(more){
   const s = ui.search; const q = s.q.trim();
   if (!q) return;
-  if (!more) { s.items = []; s.start = 0; s.total = 0; s.done = false; }
+  if (!more) { s.items = []; s.start = 0; s.total = 0; s.done = false; s.kPage = 1; s.kDone = false; s.note = ''; }
   s.loading = true; s.err = ''; renderResults();
-  try {
-    const isbn = normIsbn(q);
-    const query = (/^[0-9Xx\-\s]+$/.test(q) && (isbn.length === 10 || isbn.length === 13)) ? 'isbn:' + isbn : q;
+  const isbn = normIsbn(q);
+  const isIsbn = /^[0-9Xx\-\s]+$/.test(q) && (isbn.length === 10 || isbn.length === 13);
+  const useKakao = !!db.settings.kakaoKey && (s.lang === '' || s.lang === 'ko') && !s.kDone;
+  const useGoogle = !s.done;
+  const seenG = new Set(s.items.map(x => x.gid)), seenI = new Set(s.items.map(x => x.isbn).filter(Boolean));
+  const add = x => { if (seenG.has(x.gid) || (x.isbn && seenI.has(x.isbn))) return; seenG.add(x.gid); if (x.isbn) seenI.add(x.isbn); s.items.push(x); };
+  const jobs = [], kList = [], gList = [];
+  if (useKakao) jobs.push(kakaoFetch(isIsbn ? isbn : q, s.kPage).then(d => {
+    (d.documents || []).forEach(x => kList.push(mapKakao(x)));
+    s.kDone = !!(d.meta && d.meta.is_end); s.kPage++;
+  }).catch(e => {
+    s.kDone = true;
+    s.note = (e instanceof TypeError) ? '카카오 검색을 이 브라우저에서 불러오지 못했어요. 구글 결과만 보여드려요.' : e.message + ' · 구글 결과만 보여드려요.';
+  }));
+  if (useGoogle) jobs.push((async () => {
+    const query = isIsbn ? 'isbn:' + isbn : q;
     let p = 'q=' + encodeURIComponent(query) + '&maxResults=40&printType=books&startIndex=' + s.start;
     if (s.lang) p += '&langRestrict=' + s.lang;
     const d = await gbFetch(p);
-    const got = (d.items || []).map(mapVolume);
-    s.total = d.totalItems || 0;
-    s.start += 40;
+    s.total = d.totalItems || 0; s.start += 40;
     if (!d.items || d.items.length < 40) s.done = true;
-    const seen = new Set(s.items.map(x => x.gid));
-    got.forEach(x => { if (!seen.has(x.gid)) s.items.push(x); });
-  } catch(e){ s.err = e.message || '검색 실패'; }
+    (d.items || []).map(mapVolume).forEach(x => gList.push(x));
+  })().catch(e => { s.done = true; if (!useKakao || !s.items.length) s.err = e.message || '검색 실패'; else s.note = (s.note ? s.note + ' ' : '') + '(구글: ' + (e.message || '실패') + ')'; }));
+  await Promise.all(jobs);
+  kList.forEach(add); gList.forEach(add);   // 같은 ISBN이면 카카오(국내 최신) 정보를 우선
+  if (useKakao) { const ks = s.items.filter(x => x.gid.startsWith('kakao:')); const gs = s.items.filter(x => !x.gid.startsWith('kakao:')); s.items = ks.concat(gs); }
   s.loading = false; renderResults();
 }
 /* 소개 보강: openBD(일본 ISBN) + Google Books ISBN 조회 중 가장 긴 것 */
@@ -306,7 +337,7 @@ function renderResults(){
   if (f) items = items.filter(x => (x.title + ' ' + x.authors.join(' ') + ' ' + x.publisher + ' ' + x.year).toLowerCase().includes(f));
   if (s.sort === 'new') items.sort((a,b) => (b.year||'0').localeCompare(a.year||'0'));
   if (s.sort === 'old') items.sort((a,b) => (a.year||'9999').localeCompare(b.year||'9999'));
-  let h = '';
+  let h = s.note ? '<div class="meta" style="margin:8px 0;color:var(--warn)">' + esc(s.note) + '</div>' : '';
   if (s.items.length) {
     h += '<div class="row" style="margin:6px 0 8px"><input class="input" id="sfilter" placeholder="결과 안에서 거르기 (출판사·역자·연도)" value="' + esc(s.filter) + '" style="flex:1">' +
       '<select class="btn" id="ssort"><option value="rel"' + (s.sort==='rel'?' selected':'') + '>관련도</option><option value="new"' + (s.sort==='new'?' selected':'') + '>최신순</option><option value="old"' + (s.sort==='old'?' selected':'') + '>오래된순</option></select></div>' +
@@ -330,7 +361,7 @@ function renderResults(){
   if (s.loading) h += '<div class="empty">불러오는 중…</div>';
   if (s.err) h += '<div class="empty" style="color:var(--warn)">' + esc(s.err) + '</div>';
   if (!s.loading && !s.err && s.q && !s.items.length && s.start) h += '<div class="empty">결과가 없어요. 제목을 줄이거나 ISBN으로 찾아보세요.</div>';
-  if (s.items.length && !s.done && !s.loading) h += '<div class="row" style="justify-content:center"><button class="btn" data-act="more">더 불러오기</button></div>';
+  if (s.items.length && (!s.done || !s.kDone) && !s.loading) h += '<div class="row" style="justify-content:center"><button class="btn" data-act="more">더 불러오기</button></div>';
   h += '<div class="row" style="justify-content:center;margin-top:16px"><button class="btn" data-act="manual">찾는 책이 없어요 · 직접 추가</button></div>';
   el.innerHTML = h;
 }
@@ -357,7 +388,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 5 (표지·카카오)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -370,7 +401,9 @@ function settingsHtml(){
     '<div class="meta" style="margin-bottom:10px">ISBN이 있는데 표지가 없는 책 ' + db.books.filter(b => !b.cover && b.isbn && !b.coverTried).length + '권의 표지를 차례로 가져와요. 누르면 화면이 꺼지지 않게 유지하면서 자동으로 진행해요. 충전기에 꽂고 앱을 켜 둔 채 두세요. 한도에 걸리면 15분씩 쉬며 다시 시도하고, 중간에 멈춰도 앱을 다시 열면 이어서 해요.</div>' +
     '<button class="btn pri" id="coverBtn" data-act="fillCovers">표지 한꺼번에 가져오기</button></div>' +
     '<h2>고급</h2><div class="card">' +
-    '<div class="lbl" style="margin-top:0">Google Books API 키 (선택)</div>' +
+    '<div class="lbl" style="margin-top:0">카카오 REST API 키 (한국 책 검색용)</div>' +
+    '<input class="input" id="kakaoKey" placeholder="developers.kakao.com에서 발급" value="' + esc(db.settings.kakaoKey || '') + '">' +
+    '<div class="lbl">Google Books API 키 (선택)</div>' +
     '<input class="input" id="gkey" placeholder="검색이 자주 막힐 때만 입력" value="' + esc(db.settings.gkey || '') + '">' +
     '<div class="row" style="margin-top:10px"><button class="btn" data-act="persist">저장소 유지 요청</button></div></div>';
 }
@@ -670,6 +703,7 @@ document.addEventListener('input', e => {
   else if (t.id === 'sq') { ui.search.q = t.value; }
   else if (t.id === 'sfilter') { ui.search.filter = t.value; renderResults(); const f = $('#sfilter'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }
   else if (t.id === 'gkey') { db.settings.gkey = t.value.trim(); save(); }
+  else if (t.id === 'kakaoKey') { db.settings.kakaoKey = t.value.trim(); save(); }
 });
 document.addEventListener('change', e => {
   const t = e.target;
