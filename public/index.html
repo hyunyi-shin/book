@@ -474,7 +474,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 14 (카카오 재시도)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 15 (카카오 먼저, 구글은 나중에)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -584,15 +584,16 @@ async function keepAwake(on){
 document.addEventListener('visibilitychange', () => { if (coverJob && document.visibilityState === 'visible') keepAwake(true); });
 async function fillCovers(){
   if (coverJob) { coverJob.stop = true; db.settings.coverAuto = false; save(); return; }
-  const todo = db.books.filter(b => !b.cover && b.isbn && b.coverTried !== 'k');
-  if (!todo.length) { db.settings.coverAuto = false; save(); toast('가져올 표지가 없어요'); return; }
+  let todo = db.books.filter(b => !b.cover && b.isbn && b.coverTried !== 'k');
+  if (!todo.length && !db.books.some(b => b.needG && !b.cover)) { db.settings.coverAuto = false; save(); toast('가져올 표지가 없어요'); return; }
   coverJob = { stop: false };
   db.settings.coverAuto = true; save();   // 앱을 다시 열면 자동으로 이어서 진행
   await keepAwake(true);
-  let done = 0, found = 0, fails = 0, waits = 0, reason = '', kakaoOff = !hasKakao(), kakaoErr = '', kHit = 0, kNone = 0, kGuess = 0, kakaoFails = 0;
+  let done = 0, found = 0, fails = 0, waits = 0, reason = '', kakaoOff = !hasKakao(), kakaoErr = '', kHit = 0, kNone = 0, kGuess = 0, kakaoFails = 0, passNo = 1; const missed = db.books.filter(b => b.needG && !b.cover && b.isbn);   // 이전에 카카오로 못 찾아 구글 단계가 남은 책
   const setLabel = t => { const el = $('#coverBtn'); if (el) el.textContent = t; };
-  const label = () => setLabel('가져오는 중 ' + done + '/' + todo.length + ' · 표지 ' + found + '개 (카카오 ' + kHit + '/다른판 ' + kGuess + '/없음 ' + kNone + ') (누르면 중지)');
+  const label = () => setLabel((passNo === 2 ? '2단계 구글 ' : '1단계 카카오 ') + '가져오는 중 ' + done + '/' + todo.length + ' · 표지 ' + found + '개 (카카오 ' + kHit + '/다른판 ' + kGuess + '/없음 ' + kNone + ') (누르면 중지)');
   label();
+  while (true) {
   for (let i = 0; i < todo.length; i++) {
     const b = todo[i];
     if (coverJob.stop) { reason = '중지했어요'; break; }
@@ -621,8 +622,9 @@ async function fillCovers(){
           else { setLabel('카카오 오류: ' + kakaoErr + ' · 잠시 후 다시 시도'); await sleep(2500); i--; continue; }
         }   // 키 오류·한도·브라우저 차단이면 이번에는 구글만 사용
       }
-      if (!c && kakaoOff) { const d = await gbFetch('q=isbn:' + normIsbn(b.isbn) + '&maxResults=3'); c = (d.items || []).map(v => mapVolume(v).cover).find(Boolean) || ''; }
-      if (c) { b.cover = c; found++; } else b.coverTried = kakaoOff ? true : 'k';
+      if (!c && kakaoOff && (passNo === 2 || !hasKakao() || kakaoErr)) { const d = await gbFetch('q=isbn:' + normIsbn(b.isbn) + '&maxResults=3'); c = (d.items || []).map(v => mapVolume(v).cover).find(Boolean) || ''; }
+      if (passNo === 2) delete b.needG;
+      if (c) { b.cover = c; found++; } else { if (passNo === 1 && !kakaoOff) { b.needG = true; missed.push(b); } b.coverTried = (kakaoOff && passNo === 1) ? true : 'k'; }
       fails = 0; waits = 0;
     } catch (e) {
       if (/너무 많아요/.test(e.message || '')) {
@@ -644,6 +646,10 @@ async function fillCovers(){
     if (done % 10 === 0) save();
     label();
     await sleep(500);
+  }
+  // 1단계(카카오)로 못 찾은 책만 모아서 2단계(구글)로 한꺼번에 시도
+  if (reason || coverJob.stop || passNo === 2 || !missed.length) break;
+  passNo = 2; todo = missed.slice(); kakaoOff = true; done = 0; label();
   }
   if (!reason) db.settings.coverAuto = false;
   save(); coverJob = null; await keepAwake(false);
