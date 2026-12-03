@@ -230,7 +230,12 @@ async function runSearch(more){
 async function enrichDescription(b){
   const cands = [], covers = [];
   const isbn = normIsbn(b.isbn);
-  const tasks = [];
+  const tasks = []; let kcover = '';
+  if (isbn && db.settings.kakaoKey) {
+    tasks.push(kakaoFetch(isbn, 1).then(d => {
+      (d.documents || []).forEach(x => { const m = mapKakao(x); if (m.description) cands.push({ src:'카카오', text: m.description }); if (m.cover && !kcover) kcover = m.cover; });
+    }).catch(()=>{}));
+  }
   if (isbn.startsWith('9784') || isbn.startsWith('4')) {
     tasks.push(fetch('https://api.openbd.jp/v1/get?isbn=' + isbn).then(r=>r.json()).then(a=>{
       const o = a && a[0]; if (!o) return;
@@ -249,9 +254,9 @@ async function enrichDescription(b){
   }
   await Promise.all(tasks);
   cands.sort((x,y) => y.text.length - x.text.length);
-  const cover = covers.find(Boolean) || '';
+  const cover = kcover || covers.find(Boolean) || '';
   if (!cands[0] && !cover) return null;
-  return { src: cands[0] ? cands[0].src : 'Google Books', text: cands[0] ? cands[0].text : '', cover };
+  return { src: cands[0] ? cands[0].src : (kcover ? '카카오' : 'Google Books'), text: cands[0] ? cands[0].text : '', cover };
 }
 
 /* ---------- 외부 링크 ---------- */
@@ -388,7 +393,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 5 (표지·카카오)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 6 (카카오 표지)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -502,7 +507,7 @@ async function fillCovers(){
   coverJob = { stop: false };
   db.settings.coverAuto = true; save();   // 앱을 다시 열면 자동으로 이어서 진행
   await keepAwake(true);
-  let done = 0, found = 0, fails = 0, waits = 0, reason = '';
+  let done = 0, found = 0, fails = 0, waits = 0, reason = '', kakaoOff = !db.settings.kakaoKey;
   const setLabel = t => { const el = $('#coverBtn'); if (el) el.textContent = t; };
   const label = () => setLabel('가져오는 중 ' + done + '/' + todo.length + ' · 표지 ' + found + '개 (누르면 중지)');
   label();
@@ -510,8 +515,12 @@ async function fillCovers(){
     const b = todo[i];
     if (coverJob.stop) { reason = '중지했어요'; break; }
     try {
-      const d = await gbFetch('q=isbn:' + normIsbn(b.isbn) + '&maxResults=3');
-      const c = (d.items || []).map(v => mapVolume(v).cover).find(Boolean);
+      let c = '';
+      if (!kakaoOff) {
+        try { const kd = await kakaoFetch(normIsbn(b.isbn), 1); c = (kd.documents || []).map(x => mapKakao(x).cover).find(Boolean) || ''; }
+        catch (ke) { kakaoOff = true; }   // 키 오류·한도·브라우저 차단이면 이번에는 구글만 사용
+      }
+      if (!c) { const d = await gbFetch('q=isbn:' + normIsbn(b.isbn) + '&maxResults=3'); c = (d.items || []).map(v => mapVolume(v).cover).find(Boolean) || ''; }
       if (c) { b.cover = c; found++; } else b.coverTried = true;
       fails = 0; waits = 0;
     } catch (e) {
