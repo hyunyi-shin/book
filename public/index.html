@@ -77,6 +77,46 @@ textarea.input{resize:vertical;min-height:76px}
 .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;background:var(--soft);color:var(--accent);margin-right:4px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .sp{height:8px}
+/* 표지 진열 */
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px 14px;padding:4px 2px}
+.gi{position:relative;aspect-ratio:2/3;display:flex;align-items:flex-end;justify-content:center}
+.gimg{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;object-position:center bottom;display:block;border-radius:3px}
+.gph{width:100%;height:100%;border-radius:4px;display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;font-size:12px;line-height:1.3;word-break:keep-all;overflow:hidden}
+.gtag{position:absolute;left:4px;bottom:4px;font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(0,0,0,.6);color:#fff}
+/* 바코드 스캔 */
+.scanbox{position:relative;border-radius:20px;overflow:hidden;background:#000;aspect-ratio:6/5}
+.scanbox video{width:100%;height:100%;object-fit:cover;display:block;transform-origin:center}
+.scanguide{position:absolute;left:10%;right:10%;top:28%;bottom:28%;border:2px solid rgba(255,255,255,.8);border-radius:12px;pointer-events:none;box-shadow:0 0 0 999px rgba(0,0,0,.18)}
+.zoom{position:absolute;left:0;right:0;bottom:12px;display:flex;justify-content:center;gap:6px}
+.zoom button{border:0;border-radius:999px;min-width:46px;padding:8px 14px;background:rgba(0,0,0,.5);color:#fff;font-weight:600}
+.zoom button.on{background:#f2f2f2;color:#111}
+.scanmsg{margin:10px 2px;text-align:center}
+.scanhelp div{display:flex;gap:10px;align-items:center;margin:6px 0;font-size:14px}
+/* 독서 달력·차트 */
+#stats{z-index:22}
+#sheet{z-index:24}
+.nav{display:flex;justify-content:space-between;align-items:center;margin:2px 0 12px}
+.nav .t{font-size:19px;font-weight:700}
+.nav button{border:0;background:var(--soft);width:40px;height:40px;border-radius:50%;font-size:18px;color:var(--ink)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px 3px}
+.cal .wd{text-align:center;font-size:12px;color:var(--sub);padding:4px 0}
+.cd{min-height:40px;border-radius:10px;text-align:center;font-size:14px;padding:3px 2px;position:relative;color:var(--ink)}
+.cd.has{min-height:92px;background:var(--soft);border:1px solid var(--line);color:var(--accent);font-weight:700}
+.cd.sel{outline:2px solid var(--accent)}
+.cd .cv{display:flex;gap:2px;margin-top:3px;height:62px;align-items:flex-end;justify-content:center}
+.cd .cv img,.cd .cv .gph{flex:1;min-width:0;height:100%;object-fit:contain;object-position:center bottom;border-radius:2px;font-size:8px;padding:1px}
+.cd .cv.two{height:40px;align-items:flex-start}
+.cd .bd{position:absolute;right:3px;bottom:3px;min-width:20px;height:20px;border-radius:10px;background:var(--card);border:1px solid var(--line);font-size:11px;line-height:18px;color:var(--accent)}
+.chart{width:100%;height:auto;display:block}
+.chart .gl{stroke:var(--line);stroke-width:1;stroke-dasharray:4 4}
+.chart .ln{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linecap:round}
+.chart .ar{fill:var(--accent);opacity:.12}
+.chart .pt{fill:var(--accent);stroke:var(--card);stroke-width:2}
+.chart .pt.on{stroke:var(--ink)}
+.chart text{fill:var(--sub);font-size:10px}
+.stat .v{font-size:24px;font-weight:700;margin-top:2px}
+.btn svg{width:17px;height:17px;vertical-align:-3px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#scan{z-index:30}
 </style>
 </head>
 <body>
@@ -90,6 +130,8 @@ textarea.input{resize:vertical;min-height:76px}
   </nav>
 </div>
 <div class="sheet" id="sheet"></div>
+<div class="sheet" id="stats"></div>
+<div class="sheet" id="scan"></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -100,6 +142,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
 const STATUS = { want:'읽고 싶은', reading:'읽는 중', read:'읽은' };
+const ICON_SCAN = '<svg viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M8 9v6M12 9v6M16 9v6"/></svg>';
 let toastTimer;
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2200); }
 
@@ -189,6 +232,7 @@ async function boot(){
   start();
 }
 const getBook = id => db.books.find(b => b.id === id);
+const isGrid = () => db.settings.shelfView !== 'list';
 
 /* ---------- 상태 ---------- */
 const ui = {
@@ -205,6 +249,7 @@ function stripHtml(html){
   return (d.body.textContent || '').replace(/\n{3,}/g,'\n\n').trim();
 }
 function normIsbn(s){ return String(s||'').replace(/[^0-9Xx]/g,'').toUpperCase(); }
+function looksIsbn(q){ const n = normIsbn(q); return /^[0-9Xx\-\s]+$/.test(String(q).trim()) && (n.length === 10 || n.length === 13); }
 function findDup(item){
   const isbn = normIsbn(item.isbn);
   return db.books.find(b => (isbn && normIsbn(b.isbn) === isbn) ||
@@ -389,6 +434,26 @@ function coverHtml(b, lg){
   let h = 0; const t = b.title || ''; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) % 360;
   return '<div class="' + cls + '" style="background:hsl(' + h + ',28%,80%);color:hsl(' + h + ',35%,22%);padding:4px;line-height:1.25;word-break:keep-all;font-size:' + (lg ? 13 : 10) + 'px">' + esc(t.slice(0, lg ? 26 : 14)) + '</div>';
 }
+function titleHue(t){ let h = 0; t = t || ''; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) % 360; return h; }
+function coverHtml(b, lg){
+  const cls = 'cover' + (lg ? ' lg' : '');
+  if (b.cover) return '<img class="' + cls + '" src="' + esc(b.cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer">';
+  const h = titleHue(b.title); const t = b.title || '';
+  return '<div class="' + cls + '" style="background:hsl(' + h + ',28%,80%);color:hsl(' + h + ',35%,22%);padding:4px;line-height:1.25;word-break:keep-all;font-size:' + (lg ? 13 : 10) + 'px">' + esc(t.slice(0, lg ? 26 : 14)) + '</div>';
+}
+/* 표지 진열용 (비율 유지, 표지 없으면 제목 카드) */
+function phHtml(title){
+  const h = titleHue(title);
+  return '<div class="gph" style="background:hsl(' + h + ',28%,80%);color:hsl(' + h + ',35%,22%)">' + esc(String(title || '').slice(0, 30)) + '</div>';
+}
+function gridCoverHtml(b){
+  if (b.cover) return '<img class="gimg" src="' + esc(b.cover) + '" data-t="' + esc(b.title) + '" alt="' + esc(b.title) + '" loading="lazy" referrerpolicy="no-referrer">';
+  return phHtml(b.title);
+}
+document.addEventListener('error', e => {
+  const i = e.target;
+  if (i && i.tagName === 'IMG' && i.classList.contains('gimg')) i.outerHTML = phHtml(i.dataset.t);
+}, true);
 function setTab(t){ ui.tab = t; render(); $('#view').scrollTop = 0; }
 
 function render(){
@@ -407,7 +472,10 @@ function render(){
 /* ---------- 서재 ---------- */
 function shelfHtml(){
   const cnt = s => db.books.filter(b => b.status === s).length;
-  return '<h1>내 서재</h1>' +
+  return '<div class="row" style="justify-content:space-between"><h1>내 서재</h1>' +
+    '<div class="row" style="margin-bottom:8px"><button class="btn sm" data-act="viewToggle">' + (isGrid() ? '목록으로' : '표지로') + '</button>' +
+    '<button class="btn sm" data-act="statsOpen">달력·차트</button>' +
+    '<button class="btn sm pri" data-act="scan">' + ICON_SCAN + ' 스캔</button></div></div>' +
     '<div class="chips">' + ['reading','want','read'].map(s =>
       '<button class="chip' + (ui.shelfStatus === s ? ' on' : '') + '" data-act="shelfStatus" data-v="' + s + '">' + STATUS[s] + ' ' + cnt(s) + '</button>').join('') + '</div>' +
     '<input class="input" id="shelfQ" placeholder="서재에서 찾기 (제목·저자·구절)" value="' + esc(ui.shelfQ) + '">' +
@@ -429,6 +497,11 @@ function renderShelfList(){
   const total = list.length; list = list.slice(0, ui.shelfLimit);
   const el = $('#list'); if (!el) return;
   if (!list.length) { el.innerHTML = '<div class="empty">' + (q ? '검색 결과가 없어요' : '아직 없어요.<br>‘책 찾기’에서 추가해 보세요.') + '</div>'; return; }
+  const moreBtn = total > ui.shelfLimit ? '<div class="row" style="justify-content:center;margin-top:16px"><button class="btn" data-act="shelfMore">더 보기 (' + (total - ui.shelfLimit) + '권 남음)</button></div>' : '';
+  if (isGrid()) {
+    el.innerHTML = '<div class="grid3">' + list.map(b => '<div class="gi" data-act="open" data-id="' + b.id + '">' + gridCoverHtml(b) + (q ? '<span class="gtag">' + STATUS[b.status] + '</span>' : '') + '</div>').join('') + '</div>' + moreBtn;
+    return;
+  }
   el.innerHTML = list.map(b => {
     let dates = '';
     if (b.status === 'reading') dates = '시작 ' + (b.startDate || '날짜 없음');
@@ -446,7 +519,7 @@ function renderShelfList(){
 function searchHtml(){
   const s = ui.search;
   return '<h1>책 찾기</h1>' +
-    '<form id="sform" class="row"><input class="input" id="sq" type="search" enterkeyhint="search" placeholder="제목, 저자, ISBN (한국어·日本語)" value="' + esc(s.q) + '"><button class="btn pri" type="submit">검색</button></form>' +
+    '<form id="sform" class="row"><input class="input" id="sq" type="search" enterkeyhint="search" placeholder="제목, 저자, ISBN (한국어·日本語)" value="' + esc(s.q) + '"><button class="btn" type="button" data-act="scan" aria-label="바코드 스캔" style="padding:9px 11px">' + ICON_SCAN + '</button><button class="btn pri" type="submit">검색</button></form>' +
     '<div class="chips" style="margin-top:10px">' + [['','전체'],['ko','한국어'],['ja','日本語'],['en','English']].map(x =>
       '<button class="chip' + (s.lang === x[0] ? ' on' : '') + '" data-act="lang" data-v="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
     '<div id="results"></div>';
@@ -488,6 +561,206 @@ function renderResults(){
   el.innerHTML = h;
 }
 
+/* ---------- ISBN 바코드 스캔 ---------- */
+const scan = { stream: null, timer: 0, on: false, zoom: 1, optical: false, det: null, reader: null, cv: null, busy: false };
+function validIsbn13(s){
+  s = String(s || '');
+  if (!/^\d{13}$/.test(s) || !/^97[89]/.test(s)) return false;
+  let sum = 0; for (let i = 0; i < 12; i++) sum += Number(s[i]) * (i % 2 ? 3 : 1);
+  return (10 - sum % 10) % 10 === Number(s[12]);
+}
+function scanHtml(){
+  return '<div class="top"><button class="btn" data-act="scanClose">‹ 닫기</button><div class="t" style="font-weight:700">ISBN 바코드 촬영</div><div style="width:64px"></div></div>' +
+    '<div class="body"><div class="scanbox"><video id="scanVideo" playsinline muted autoplay></video><div class="scanguide"></div>' +
+    '<div class="zoom"><button class="on" data-act="scanZoom" data-v="1">1x</button><button data-act="scanZoom" data-v="2">2x</button></div></div>' +
+    '<div class="scanmsg meta" id="scanMsg">카메라를 켜는 중…</div>' +
+    '<div class="card scanhelp"><div class="t" style="text-align:center;font-size:17px;margin-bottom:6px">ISBN 바코드를 스캔해 주세요</div>' +
+    '<div>📖 <span>책 뒷면의 바코드(978·979로 시작)를 네모 안에 맞춰 주세요. 작아서 안 읽히면 2x를 눌러 보세요.</span></div>' +
+    '<div>🔎 <span>인식되면 자동으로 검색 화면으로 이동해요.</span></div></div>' +
+    '<form id="isbnForm" class="row" style="margin-top:12px"><input class="input" id="isbnIn" inputmode="numeric" placeholder="안 읽히면 ISBN 숫자를 직접 입력"><button class="btn pri" type="submit">검색</button></form></div>';
+}
+function scanMsg(t, warn){ const m = $('#scanMsg'); if (m) { m.textContent = t; m.style.color = warn ? 'var(--warn)' : ''; } }
+function loadZXing(){
+  return new Promise((res, rej) => {
+    if (window.ZXing) return res();
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+    s.onload = () => window.ZXing ? res() : rej(new Error('zxing'));
+    s.onerror = () => rej(new Error('load'));
+    document.head.appendChild(s);
+  });
+}
+async function prepDecoder(){
+  scan.det = null;
+  if ('BarcodeDetector' in window) {
+    try {
+      const f = await window.BarcodeDetector.getSupportedFormats();
+      if (f.indexOf('ean_13') >= 0) { scan.det = new window.BarcodeDetector({ formats: ['ean_13'] }); return; }
+    } catch (e) {}
+  }
+  await loadZXing();
+}
+function zxDecode(cv){
+  const Z = window.ZXing;
+  if (!scan.reader) {
+    const hints = new Map();
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13]);
+    hints.set(Z.DecodeHintType.TRY_HARDER, true);
+    scan.reader = new Z.MultiFormatReader();
+    scan.reader.setHints(hints);
+  }
+  try {
+    const bmp = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)));
+    return scan.reader.decode(bmp).getText();
+  } catch (e) { return ''; }
+}
+async function decodeFrame(v){
+  const vw = v.videoWidth, vh = v.videoHeight, ar = 1.2;      // 화면에 보이는 영역(6:5)만 분석
+  let w = vw / vh > ar ? vh * ar : vw; let h = w / ar;
+  const z = scan.optical ? 1 : scan.zoom; w /= z; h /= z;     // 2x(디지털)는 가운데만 잘라서 분석
+  const k = Math.min(1, 1400 / w);
+  const cv = scan.cv || (scan.cv = document.createElement('canvas'));
+  cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+  cv.getContext('2d', { willReadFrequently: true }).drawImage(v, (vw - w) / 2, (vh - h) / 2, w, h, 0, 0, cv.width, cv.height);
+  if (scan.det) {
+    const r = await scan.det.detect(cv);
+    const f = r.find(x => validIsbn13(x.rawValue));
+    return f ? f.rawValue : '';
+  }
+  const t = zxDecode(cv);
+  return validIsbn13(t) ? t : '';
+}
+async function scanTick(){
+  if (!scan.on) return;
+  const v = $('#scanVideo');
+  if (v && v.videoWidth && !scan.busy) {
+    scan.busy = true;
+    try { const code = await decodeFrame(v); if (code) { scan.busy = false; onScanned(code); return; } } catch (e) {}
+    scan.busy = false;
+  }
+  if (scan.on) scan.timer = setTimeout(scanTick, 130);
+}
+async function openScan(){
+  if (scan.on) return;
+  const el = $('#scan'); el.innerHTML = scanHtml(); el.classList.add('open');
+  scan.zoom = 1; scan.optical = false;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { scanMsg('이 브라우저에서는 카메라를 쓸 수 없어요. 아래에 ISBN을 직접 입력해 주세요.', true); return; }
+  try {
+    scan.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+  } catch (e) {
+    scanMsg('카메라 권한이 필요해요. 설정에서 허용하거나 아래에 ISBN을 직접 입력해 주세요.', true); return;
+  }
+  const v = $('#scanVideo');
+  if (!v) { stopScan(); return; }          // 권한 대기 중 닫은 경우
+  v.srcObject = scan.stream; v.muted = true; v.setAttribute('playsinline', '');
+  try { await v.play(); } catch (e) {}
+  const tr = scan.stream.getVideoTracks()[0];
+  try { const caps = tr.getCapabilities ? tr.getCapabilities() : {}; scan.optical = !!caps.zoom; scan.caps = caps; } catch (e) {}
+  try { await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) {}
+  scanMsg('바코드 인식기를 준비하는 중…');
+  try { await prepDecoder(); } catch (e) { scanMsg('인식기를 불러오지 못했어요(인터넷 확인). 아래에 ISBN을 직접 입력해 주세요.', true); return; }
+  if (!$('#scanVideo')) return;
+  scanMsg('바코드를 네모 안에 맞춰 주세요');
+  scan.on = true; scanTick();
+}
+function stopScan(){
+  scan.on = false; clearTimeout(scan.timer); scan.busy = false;
+  if (scan.stream) { scan.stream.getTracks().forEach(t => t.stop()); scan.stream = null; }
+  const el = $('#scan'); if (el) { el.classList.remove('open'); el.innerHTML = ''; }
+}
+function setScanZoom(z){
+  scan.zoom = z;
+  document.querySelectorAll('#scan .zoom button').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === z));
+  const v = $('#scanVideo'); if (!v) return;
+  const tr = scan.stream && scan.stream.getVideoTracks()[0];
+  if (scan.optical && tr && scan.caps && scan.caps.zoom) {
+    const val = Math.max(scan.caps.zoom.min, Math.min(scan.caps.zoom.max, z));
+    tr.applyConstraints({ advanced: [{ zoom: val }] }).catch(() => { scan.optical = false; v.style.transform = 'scale(' + z + ')'; });
+  } else v.style.transform = z === 1 ? '' : 'scale(' + z + ')';
+}
+function onScanned(code){
+  stopScan();
+  if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) {} }
+  const s = ui.search; s.q = normIsbn(code); s.lang = ''; s.filter = ''; s.openId = null;
+  setTab('search'); toast('ISBN ' + s.q + ' 인식!');
+  runSearch(false);
+}
+
+/* ---------- 독서 달력 · 차트 ---------- */
+const st = { open: false, mode: 'cal', y: new Date().getFullYear(), m: new Date().getMonth(), sel: null, cm: null };
+const p2 = n => String(n).padStart(2, '0');
+function readBooks(){ return db.books.filter(b => b.status === 'read' && /^\d{4}-\d{2}-\d{2}$/.test(b.endDate || '')); }
+function miniCover(b){ return b.cover ? '<img src="' + esc(b.cover) + '" data-t="' + esc(b.title) + '" alt="" class="gimg" referrerpolicy="no-referrer">' : phHtml(b.title); }
+function bookGrid(list){
+  return '<div class="grid3" style="margin-top:12px">' + list.map(b => '<div class="gi" data-act="open" data-id="' + b.id + '">' + gridCoverHtml(b) + '</div>').join('') + '</div>';
+}
+function noDateNote(){
+  const n = db.books.filter(b => b.status === 'read').length - readBooks().length;
+  return n > 0 ? '<div class="meta" style="margin-top:10px">완료일이 없는 읽은 책 ' + n + '권은 여기에 포함되지 않아요.</div>' : '';
+}
+function calHtml(){
+  const y = st.y, m = st.m, first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
+  const pre = y + '-' + p2(m + 1), map = {};
+  readBooks().forEach(b => { if (b.endDate.slice(0, 7) === pre) (map[+b.endDate.slice(8)] = map[+b.endDate.slice(8)] || []).push(b); });
+  const total = Object.keys(map).reduce((a, k) => a + map[k].length, 0);
+  let h = '<div class="nav"><button data-act="calPrev">‹</button><div class="t">' + y + '년 ' + (m + 1) + '월</div><button data-act="calNext">›</button></div>' +
+    '<div class="meta" style="text-align:center;margin:-6px 0 10px">이 달에 완독한 책 ' + total + '권</div><div class="cal">' +
+    ['일','월','화','수','목','금','토'].map(d => '<div class="wd">' + d + '</div>').join('');
+  for (let i = 0; i < first; i++) h += '<div></div>';
+  for (let d = 1; d <= days; d++) {
+    const bs = map[d];
+    if (!bs) { h += '<div class="cd">' + d + '</div>'; continue; }
+    const one = bs.length === 1;
+    h += '<div class="cd has' + (st.sel === d ? ' sel' : '') + '" data-act="calDay" data-v="' + d + '">' + d +
+      '<div class="cv' + (one ? '' : ' two') + '">' + bs.slice(0, 2).map(miniCover).join('') + '</div>' +
+      (one ? '' : '<span class="bd">' + bs.length + '</span>') + '</div>';
+  }
+  h += '</div>';
+  if (st.sel && map[st.sel]) h += '<h2>' + (m + 1) + '월 ' + st.sel + '일</h2>' + bookGrid(map[st.sel]);
+  return h + noDateNote();
+}
+function chartHtml(){
+  const y = st.y, counts = Array(12).fill(0), months = Array.from({ length: 12 }, () => []);
+  let pages = 0, rs = 0, rn = 0;
+  readBooks().forEach(b => {
+    if (+b.endDate.slice(0, 4) !== y) return;
+    const i = +b.endDate.slice(5, 7) - 1; counts[i]++; months[i].push(b);
+    pages += parseInt(b.pageCount, 10) || 0; if (b.rating) { rs += b.rating; rn++; }
+  });
+  const total = counts.reduce((a, c) => a + c, 0), now = new Date();
+  const span = y === now.getFullYear() ? now.getMonth() + 1 : 12;
+  const W = 340, H = 210, L = 28, R = 12, T = 16, B = 26;
+  const mx = Math.max(4, Math.ceil(Math.max.apply(null, counts) / 2) * 2);
+  const X = i => L + i * (W - L - R) / 11, Y = c => T + (1 - c / mx) * (H - T - B);
+  let d = 'M' + X(0) + ' ' + Y(counts[0]);
+  for (let i = 1; i < 12; i++) { const mid = (X(i - 1) + X(i)) / 2; d += ' C' + mid + ' ' + Y(counts[i - 1]) + ' ' + mid + ' ' + Y(counts[i]) + ' ' + X(i) + ' ' + Y(counts[i]); }
+  let s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '">';
+  [0, mx / 2, mx].forEach(v => { s += '<line class="gl" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v) + '" y2="' + Y(v) + '"/><text x="' + (L - 6) + '" y="' + (Y(v) + 3) + '" text-anchor="end">' + v + '</text>'; });
+  s += '<path class="ar" d="' + d + ' L' + X(11) + ' ' + Y(0) + ' L' + X(0) + ' ' + Y(0) + 'Z"/><path class="ln" d="' + d + '"/>';
+  for (let i = 0; i < 12; i++) s += '<text x="' + X(i) + '" y="' + (H - 8) + '" text-anchor="middle">' + (i + 1) + '월</text>' +
+    '<circle class="pt' + (st.cm === i ? ' on' : '') + '" cx="' + X(i) + '" cy="' + Y(counts[i]) + '" r="4.5"/>' +
+    '<circle data-act="chartMonth" data-v="' + i + '" cx="' + X(i) + '" cy="' + Y(counts[i]) + '" r="14" fill="transparent"/>';
+  s += '</svg>';
+  let h = '<div class="nav"><button data-act="yearPrev">‹</button><div class="t">' + y + '년</div><button data-act="yearNext">›</button></div>' + s +
+    '<div class="card meta" style="margin-top:8px">완료일이 있는 읽은 책 기준 · 그래프의 점을 누르면 그 달에 읽은 책이 보여요</div>' +
+    '<div class="grid2"><div class="card stat"><div class="meta">연간 읽은 책</div><div class="v">' + total + ' 권</div></div>' +
+    '<div class="card stat"><div class="meta">월 평균 읽은 책</div><div class="v">' + (total / span).toFixed(1) + ' 권</div><div class="meta">(1월 ~ ' + span + '월)</div></div>' +
+    '<div class="card stat"><div class="meta">총 읽은 페이지</div><div class="v">' + pages.toLocaleString() + ' 쪽</div></div>' +
+    '<div class="card stat"><div class="meta">평균 별점</div><div class="v">' + (rn ? (rs / rn).toFixed(1) : '-') + '</div></div></div>';
+  if (st.cm != null && months[st.cm].length) h += '<h2>' + (st.cm + 1) + '월 · ' + months[st.cm].length + '권</h2>' + bookGrid(months[st.cm].sort((a, b) => a.endDate.localeCompare(b.endDate)));
+  return h + noDateNote();
+}
+function renderStats(){
+  const el = $('#stats');
+  if (!st.open) { el.classList.remove('open'); el.innerHTML = ''; return; }
+  const prev = el.querySelector('.body'); const sc = prev ? prev.scrollTop : 0;
+  el.innerHTML = '<div class="top"><button class="btn" data-act="statsClose">‹ 닫기</button>' +
+    '<div class="seg" style="width:170px"><button class="' + (st.mode === 'cal' ? 'on' : '') + '" data-act="statsMode" data-v="cal">달력</button><button class="' + (st.mode === 'chart' ? 'on' : '') + '" data-act="statsMode" data-v="chart">차트</button></div><div style="width:64px"></div></div>' +
+    '<div class="body">' + (st.mode === 'cal' ? calHtml() : chartHtml()) + '</div>';
+  el.classList.add('open');
+  const nb = el.querySelector('.body'); if (nb) nb.scrollTop = sc;
+}
+
 /* ---------- 구절 모아보기 ---------- */
 function quotesHtml(){
   return '<h1>인상 깊은 구절</h1><input class="input" id="quotesQ" placeholder="구절·메모·책 제목으로 찾기" value="' + esc(ui.quotesQ) + '"><div class="sp"></div><div id="qlist"></div>';
@@ -510,7 +783,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 22 (북플립 기록으로 갱신)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 23 (표지 진열·바코드·달력·차트)' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -785,7 +1058,7 @@ function renderDetail(){
 }
 function openBook(id){ ui.detailId = id; ui.editMeta = false; ui.descOpen = false; ui.editDesc = false; ui.editHl = null; renderDetail(); const b = el_body(); if (b) b.scrollTop = 0; }
 function el_body(){ return document.querySelector('#sheet .body'); }
-function closeBook(){ ui.detailId = null; render(); }
+function closeBook(){ ui.detailId = null; render(); if (st.open) renderStats(); }
 
 /* ---------- 이벤트 ---------- */
 document.addEventListener('click', async e => {
@@ -797,8 +1070,21 @@ document.addEventListener('click', async e => {
   const b = getBook(ui.detailId);
 
   switch (act) {
-    case 'shelfStatus': ui.shelfStatus = v; ui.shelfLimit = 100; render(); break;
+    case 'shelfStatus': ui.shelfStatus = v; ui.shelfLimit = 120; render(); break;
     case 'shelfMore': ui.shelfLimit += 100; renderShelfList(); break;
+    case 'viewToggle': db.settings.shelfView = isGrid() ? 'list' : 'grid'; save(); render(); break;
+    case 'statsOpen': st.open = true; st.sel = null; st.cm = null; renderStats(); break;
+    case 'statsClose': st.open = false; renderStats(); break;
+    case 'statsMode': st.mode = v; renderStats(); break;
+    case 'calPrev': st.m--; if (st.m < 0) { st.m = 11; st.y--; } st.sel = null; renderStats(); break;
+    case 'calNext': st.m++; if (st.m > 11) { st.m = 0; st.y++; } st.sel = null; renderStats(); break;
+    case 'calDay': st.sel = st.sel === Number(v) ? null : Number(v); renderStats(); break;
+    case 'yearPrev': st.y--; st.cm = null; renderStats(); break;
+    case 'yearNext': st.y++; st.cm = null; renderStats(); break;
+    case 'chartMonth': st.cm = st.cm === Number(v) ? null : Number(v); renderStats(); break;
+    case 'scan': openScan(); break;
+    case 'scanClose': stopScan(); break;
+    case 'scanZoom': setScanZoom(Number(v)); break;
     case 'open': openBook(id); break;
     case 'close': closeBook(); break;
     case 'lang': ui.search.lang = v; document.querySelectorAll('[data-act="lang"]').forEach(x => x.classList.toggle('on', x.dataset.v === v)); if (ui.search.q.trim()) runSearch(false); break;
@@ -811,7 +1097,8 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'manual': {
-      const nbk = newBook({ title: ui.search.q.trim() || '새 책' }, 'want'); db.books.push(nbk); save(); openBook(nbk.id); ui.editMeta = true; renderDetail(); break;
+      const q0 = ui.search.q.trim();
+      const nbk = looksIsbn(q0) ? newBook({ title: '새 책 (제목을 입력하세요)', isbn: normIsbn(q0) }, 'want') : newBook({ title: q0 || '새 책' }, 'want'); db.books.push(nbk); save(); openBook(nbk.id); ui.editMeta = true; renderDetail(); break;
     }
     case 'status': if (b) { applyStatus(b, v); save(); renderDetail(); } break;
     case 'rate': if (b) { const r = t.getBoundingClientRect(); const val = Number(t.dataset.n) - ((e.clientX - r.left) < r.width / 2 ? 0.5 : 0); b.rating = b.rating === val ? 0 : val; save(); renderDetail(); } break;
@@ -904,6 +1191,12 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('submit', e => {
   if (e.target.id === 'sform') { e.preventDefault(); const q = $('#sq'); ui.search.q = q.value; q.blur(); runSearch(false); }
+  else if (e.target.id === 'isbnForm') {
+    e.preventDefault();
+    const n = normIsbn($('#isbnIn').value);
+    if (n.length !== 10 && n.length !== 13) { toast('ISBN은 숫자 10자리 또는 13자리예요'); return; }
+    onScanned(n);
+  }
 });
 /* ---------- 시작 ---------- */
 boot();
