@@ -256,6 +256,21 @@ function mapKakao(d){
     description: d.contents || '', pageCount: '', lang: 'ko'
   };
 }
+/* 제목 비교: (양장)·(반양장)·(개정판) 같은 괄호 표기는 무시, 단 '원피스 1'과 '원피스 10'은 구분 */
+const normT = x => String(x || '').toLowerCase().replace(/[\s\-:·,.()\[\]]/g, '');
+function baseTitle(t){ const r = String(t || '').replace(/[\(\[（【][^\)\]）】]*[\)\]）】]/g, ' ').replace(/\s+/g, ' ').trim(); return r || String(t || '').trim(); }
+function sameWork(a, b){
+  const x = normT(baseTitle(a)), y = normT(baseTitle(b));
+  if (!x || !y) return false; if (x === y) return true;
+  const [s1, l1] = x.length < y.length ? [x, y] : [y, x];
+  return l1.startsWith(s1) && !/[0-9]/.test(l1.charAt(s1.length));
+}
+function authorOverlap(bk, doc){
+  const strip = a => normT(String(a).replace(/\s*(옮김|지음|저|역|글|그림)$/, ''));
+  const last = a => { const w = String(a).replace(/\s*(옮김|지음|저|역|글|그림)$/, '').trim().split(/\s+/); return normT(w[w.length - 1]); };   // 성(마지막 단어)으로도 비교: 'E. H. 곰브리치' ↔ '에른스트 곰브리치'
+  const A = (bk.authors || []).map(a => [strip(a), last(a)]).filter(x => x[0]), B = (doc.authors || []).map(a => [strip(a), last(a)]).filter(x => x[0]);
+  return A.some(a => B.some(c => c[0].includes(a[0]) || a[0].includes(c[0]) || (a[1].length >= 2 && a[1] === c[1])));
+}
 async function kakaoFetch(q, page, target){
   const tg = target ? '&target=' + target : '';
   const r = SERVER
@@ -315,6 +330,13 @@ async function enrichDescription(b){
   if (isbn && hasKakao()) {
     tasks.push(kakaoFetch(isbn, 1, 'isbn').then(d => {
       (d.documents || []).forEach(x => { const m = mapKakao(x); if (m.description) cands.push({ src:'카카오', text: m.description }); if (m.cover && !kcover) kcover = m.cover; });
+    }).catch(()=>{}));
+  }
+  if (hasKakao() && b.title) {   // ISBN으로 못 찾는 다른 판을 위해 제목+저자로도 한 번 더 (소개글은 판이 달라도 같음)
+    tasks.push(kakaoFetch(baseTitle(b.title), 1, 'title').then(d => {
+      let same = (d.documents || []).filter(x => sameWork(x.title, b.title));
+      const ba = same.filter(x => authorOverlap(b, { authors: x.authors })); if (ba.length) same = ba;
+      same.forEach(x => { const m = mapKakao(x); if (m.description) cands.push({ src:'카카오(다른 판)', text: m.description }); });
     }).catch(()=>{}));
   }
   if (isbn.startsWith('9784') || isbn.startsWith('4')) {
@@ -481,7 +503,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 16 (서재 정렬)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 17 (제목 괄호 무시)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -610,11 +632,12 @@ async function fillCovers(){
         try { const ni = normIsbn(b.isbn);
           let docs = (await kakaoFetch(ni, 1, 'isbn')).documents || [], n1 = docs.length, n2 = -1;
           if (!docs.length && b.title) {   // ISBN으로 못 찾으면 제목으로 찾고 ISBN이 같은 것만 인정
-            const td = (await kakaoFetch(b.title, 1, 'title')).documents || []; n2 = td.length;
-            const nt = x => String(x || '').toLowerCase().replace(/[\s\-:·,.()\[\]]/g, '');
+            const td = (await kakaoFetch(baseTitle(b.title), 1, 'title')).documents || []; n2 = td.length;
+            const nt = normT;
             docs = td.filter(d => String(d.isbn || '').replace(/-/g, '').includes(ni));
             if (!docs.length) {   // 같은 제목의 다른 판: 출판사까지 같은 것 우선, 없으면 제목만 같은 것 (추정 표지로 표시)
-              const same = td.filter(d => nt(d.title) === nt(b.title) || nt(d.title).startsWith(nt(b.title)));
+              let same = td.filter(d => sameWork(d.title, b.title));
+              const byAuthor = same.filter(d => authorOverlap(b, d)); if (byAuthor.length) same = byAuthor;   // 저자가 같은 것 우선
               docs = same.filter(d => b.publisher && nt(d.publisher) === nt(b.publisher)); if (!docs.length) docs = same;
               if (docs.map(x => mapKakao(x).cover).find(Boolean)) guess = true;
             }
