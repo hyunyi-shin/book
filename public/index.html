@@ -258,7 +258,13 @@ function mapKakao(d){
 }
 /* 제목 비교: (양장)·(반양장)·(개정판) 같은 괄호 표기는 무시, 단 '원피스 1'과 '원피스 10'은 구분 */
 const normT = x => String(x || '').toLowerCase().replace(/[\s\-:·,.()\[\]]/g, '');
-function baseTitle(t){ const r = String(t || '').replace(/[\(\[（【][^\)\]）】]*[\)\]）】]/g, ' ').replace(/\s+/g, ' ').trim(); return r || String(t || '').trim(); }
+function baseTitle(t){   // 괄호 표기, ' - 부제·판 표기', 끝의 'N주년 기념판' 같은 판 표기를 떼고 본제목만
+  const orig = String(t || '').trim();
+  let r = orig.replace(/[\(\[（【][^\)\]）】]*[\)\]）】]/g, ' ').replace(/\s+/g, ' ').trim();
+  r = r.split(/\s[-–—~:]\s(?![0-9])/)[0].trim();   // '원피스 - 10'처럼 뒤가 숫자(권수)면 자르지 않음
+  r = r.replace(/\s+(\d+주년\s*)?(기념|개정|증보|특별|리커버|합본|완전|신장|양장|반양장|큰글자|확장)\S*(판|본|에디션)$/, '').trim();
+  return r || orig;
+}
 function sameWork(a, b){
   const x = normT(baseTitle(a)), y = normT(baseTitle(b));
   if (!x || !y) return false; if (x === y) return true;
@@ -504,7 +510,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 19 (다른 판 표지·소개)</div></div>' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 20 (부제·판 표기 제거)</div></div>' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
