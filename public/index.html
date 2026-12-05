@@ -28,7 +28,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
 #app{display:flex;flex-direction:column;height:100%}
-#view{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(env(safe-area-inset-top) + 14px) 16px 24px}
+#view{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 16px 24px}
 h1{font-size:22px;margin:4px 0 12px;letter-spacing:-.3px}
 h2{font-size:15px;margin:22px 0 8px;color:var(--sub);font-weight:600}
 .tabbar{display:flex;border-top:1px solid var(--line);background:var(--card);padding-bottom:env(safe-area-inset-bottom)}
@@ -117,18 +117,30 @@ textarea.input{resize:vertical;min-height:76px}
 .stat .v{font-size:24px;font-weight:700;margin-top:2px}
 .btn svg{width:17px;height:17px;vertical-align:-3px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #scan{z-index:30}
+/* 상단바·왼쪽 메뉴(드로어) */
+#topbar{display:flex;align-items:center;padding:calc(env(safe-area-inset-top) + 6px) 10px 0}
+#topbar button{border:0;background:none;width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--ink)}
+#topbar svg{width:25px;height:25px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round}
+#drawerBg{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:14;opacity:0;pointer-events:none;transition:opacity .22s}
+#drawer{position:fixed;top:0;bottom:0;left:0;width:min(78vw,300px);background:var(--card);z-index:15;transform:translateX(-105%);transition:transform .25s ease;
+  padding:calc(env(safe-area-inset-top) + 18px) 14px 24px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:6px}
+body.dopen #drawerBg{opacity:1;pointer-events:auto}
+body.dopen #drawer{transform:none}
+#drawer .dt{font-size:13px;color:var(--sub);margin:0 8px 8px}
+#drawer button{display:flex;align-items:center;gap:12px;border:0;background:none;border-radius:12px;padding:13px 12px;font-size:17px;text-align:left;width:100%}
+#drawer button.on{background:var(--soft);color:var(--accent);font-weight:700}
+#drawer svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.plink{color:var(--accent);text-decoration:none;border-bottom:1px solid var(--line)}
 </style>
 </head>
 <body>
 <div id="app">
+  <header id="topbar"><button data-act="menu" aria-label="메뉴"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></header>
   <div id="view"></div>
-  <nav class="tabbar" id="tabbar">
-    <button data-tab="shelf"><svg viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5zM20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/></svg>서재</button>
-    <button data-tab="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>책 찾기</button>
-    <button data-tab="quotes"><svg viewBox="0 0 24 24"><path d="M9 7H6a2 2 0 0 0-2 2v3h5v5H4M20 7h-3a2 2 0 0 0-2 2v3h5v5h-5"/></svg>구절</button>
-    <button data-tab="settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>설정</button>
-  </nav>
+  <nav class="tabbar" id="tabbar"></nav>
 </div>
+<div id="drawerBg" data-act="menuClose"></div>
+<aside id="drawer"></aside>
 <div class="sheet" id="sheet"></div>
 <div class="sheet" id="stats"></div>
 <div class="sheet" id="scan"></div>
@@ -149,8 +161,8 @@ function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('sh
 /* ---------- 저장 ---------- */
 const KEY = 'bookshelf.v1';
 function load(){
-  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.books)) { d.settings = d.settings || {}; return d; } } catch(e){}
-  return { books: [], settings: {} };
+  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.books)) { d.settings = d.settings || {}; d.videos = Array.isArray(d.videos) ? d.videos : []; return d; } } catch(e){}
+  return { books: [], videos: [], settings: {} };
 }
 let db = load();
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(db)); } catch(e){ toast('저장 실패: 저장 공간이 부족해요'); } if (SERVER) schedulePush(); }
@@ -165,7 +177,7 @@ async function pull(){
   if (r.status === 401) { showLogin(); return false; }
   if (!r.ok) throw new Error('불러오기 실패 (' + r.status + ')');
   const d = await r.json();
-  db = { books: d.books || [], settings: d.settings || {} }; setRev(d.rev || 0); lastPull = Date.now();
+  db = { books: d.books || [], videos: d.videos || [], settings: d.settings || {} }; setRev(d.rev || 0); lastPull = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(db)); localStorage.removeItem('bookshelf.dirty'); } catch(e){}
   return true;
 }
@@ -174,7 +186,7 @@ async function push(){
   pushing = true;
   try {
     const r = await fetch('/api/db', { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ rev: serverRev, books: db.books, settings: db.settings }) });
+      body: JSON.stringify({ rev: serverRev, books: db.books, videos: db.videos, settings: db.settings }) });
     if (r.status === 200) { setRev((await r.json()).rev); if (!pushAgain) { try { localStorage.removeItem('bookshelf.dirty'); } catch(e){} } }
     else if (r.status === 409) { toast('다른 기기에서 먼저 바뀌어서 최신 내용으로 다시 불러왔어요'); await pull(); render(); }
     else if (r.status === 401) showLogin();
@@ -457,16 +469,20 @@ document.addEventListener('error', e => {
 function setTab(t){ ui.tab = t; render(); $('#view').scrollTop = 0; }
 
 function render(){
-  document.querySelectorAll('#tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
+  renderTabbar(); renderDrawer();
   const v = $('#view');
   if (ui.tab === 'shelf') v.innerHTML = shelfHtml();
   else if (ui.tab === 'search') v.innerHTML = searchHtml();
   else if (ui.tab === 'quotes') v.innerHTML = quotesHtml();
+  else if (ui.tab === 'tvlist') v.innerHTML = tvListHtml();
+  else if (ui.tab === 'tvsearch') v.innerHTML = tvSearchHtml();
   else v.innerHTML = settingsHtml();
   if (ui.tab === 'shelf') renderShelfList();
   if (ui.tab === 'search') renderResults();
   if (ui.tab === 'quotes') renderQuoteList();
-  renderDetail();
+  if (ui.tab === 'tvlist') renderTvList();
+  if (ui.tab === 'tvsearch') renderTvResults();
+  if (ui.tvId) renderTvDetail(); else renderDetail();
 }
 
 /* ---------- 서재 ---------- */
@@ -784,7 +800,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 앱 버전 26 (전자도서관 확인 보완)' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 영상 ' + db.videos.length + '편 · 앱 버전 27 (내 TV 추가)' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -804,7 +820,8 @@ function settingsHtml(){
     '<input class="input" id="kakaoKey" placeholder="developers.kakao.com에서 발급" value="' + esc(db.settings.kakaoKey || '') + '">') +
     '<div class="lbl">Google Books API 키 (선택)</div>' +
     '<input class="input" id="gkey" placeholder="검색이 자주 막힐 때만 입력" value="' + esc(db.settings.gkey || '') + '">' +
-    '<div class="row" style="margin-top:10px"><button class="btn" data-act="persist">저장소 유지 요청</button>' + (SERVER ? ' <button class="btn" data-act="logout">로그아웃</button>' : '') + '</div></div>';
+    '<div class="row" style="margin-top:10px"><button class="btn" data-act="persist">저장소 유지 요청</button>' + (SERVER ? ' <button class="btn" data-act="logout">로그아웃</button>' : '') + '</div></div>' +
+    '<div class="meta" style="margin-top:18px">영상 정보는 TMDB에서 가져와요. This product uses the TMDB API but is not endorsed or certified by TMDB.</div>';
 }
 function download(name, text, type){
   const blob = new Blob([text], { type });
@@ -1009,7 +1026,9 @@ function importJson(file){
       if (!d || !Array.isArray(d.books)) throw new Error('형식 오류');
       let added = 0;
       d.books.forEach(b => { if (!b.id || getBook(b.id)) return; db.books.push(b); added++; });
-      save(); render(); toast(added + '권을 불러왔어요');
+      let addedV = 0;
+      (Array.isArray(d.videos) ? d.videos : []).forEach(v => { if (!v.id || getVideo(v.id)) return; db.videos.push(v); addedV++; });
+      save(); render(); toast(added + '권' + (addedV ? ', 영상 ' + addedV + '편' : '') + '을 불러왔어요');
     } catch(e){ toast('불러오기 실패: 올바른 백업 파일이 아니에요'); }
   };
   r.readAsText(file);
@@ -1119,6 +1138,305 @@ function renderDetail(){
 function openBook(id){ ui.detailId = id; ui.editMeta = false; ui.descOpen = false; ui.editDesc = false; ui.editHl = null; renderDetail(); const b = el_body(); if (b) b.scrollTop = 0; }
 function el_body(){ return document.querySelector('#sheet .body'); }
 function closeBook(){ ui.detailId = null; render(); if (st.open) renderStats(); }
+
+/* ==========================================================
+   내 TV (영화·드라마·애니 기록)
+   ========================================================== */
+const KINDS = { movie: '영화', drama: '드라마', anime: '애니' };
+const SVG_SHELF = '<svg viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5zM20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/></svg>';
+const SVG_SEARCH = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
+const SVG_QUOTE = '<svg viewBox="0 0 24 24"><path d="M9 7H6a2 2 0 0 0-2 2v3h5v5H4M20 7h-3a2 2 0 0 0-2 2v3h5v5h-5"/></svg>';
+const SVG_SET = '<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>';
+const SVG_TV = '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg>';
+const TABS = {
+  books: [['shelf', SVG_SHELF, '서재'], ['search', SVG_SEARCH, '책 찾기'], ['quotes', SVG_QUOTE, '구절'], ['settings', SVG_SET, '설정']],
+  tv: [['tvlist', SVG_TV, '기록'], ['tvsearch', SVG_SEARCH, '영상 찾기'], ['settings', SVG_SET, '설정']]
+};
+Object.assign(ui, {
+  section: 'books', tvKind: '', tvQ: '', tvCountry: '', tvLimit: 100, tvId: null, tvEdit: false, tvDescOpen: false,
+  tvs: { q: '', items: [], page: 0, pages: 0, loading: false, err: '', openId: null, adding: '', searched: false }
+});
+try { if (localStorage.getItem('bookshelf.section') === 'tv') { ui.section = 'tv'; ui.tab = 'tvlist'; } } catch (e) {}
+
+function renderTabbar() {
+  const nav = $('#tabbar');
+  if (nav.dataset.sec !== ui.section) {
+    nav.dataset.sec = ui.section;
+    nav.innerHTML = TABS[ui.section].map(t => '<button data-tab="' + t[0] + '">' + t[1] + t[2] + '</button>').join('');
+  }
+  nav.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
+}
+function renderDrawer() {
+  $('#drawer').innerHTML = '<div class="dt">메뉴</div>' +
+    '<button data-act="section" data-v="books" class="' + (ui.section === 'books' ? 'on' : '') + '">' + SVG_SHELF + '내 서재</button>' +
+    '<button data-act="section" data-v="tv" class="' + (ui.section === 'tv' ? 'on' : '') + '">' + SVG_TV + '내 TV</button>';
+}
+function setSection(s) {
+  ui.section = s; try { localStorage.setItem('bookshelf.section', s); } catch (e) {}
+  ui.tab = s === 'tv' ? 'tvlist' : 'shelf'; ui.detailId = null; ui.tvId = null;
+  document.body.classList.remove('dopen');
+  render(); $('#view').scrollTop = 0;
+}
+
+/* ---------- 데이터 ---------- */
+const getVideo = id => db.videos.find(v => v.id === id);
+const tvGrid = () => db.settings.tvView !== 'list';
+let _dn = null;
+function regionName(c) {
+  c = String(c || '').toUpperCase();
+  if (c === 'KR') return '한국';
+  try { _dn = _dn || new Intl.DisplayNames(['ko'], { type: 'region' }); return _dn.of(c) || c; } catch (e) { return c; }
+}
+function newVideo(x) {
+  return {
+    id: uid(), kind: KINDS[x.kind] ? x.kind : 'drama', title: x.title || '제목 없음', originalTitle: x.originalTitle || '', year: x.year || '',
+    cover: x.cover || '', description: x.description || '', genres: x.genres || [],
+    countries: x.countries || (x.countryCodes || []).map(regionName),
+    directors: x.directors || [], writers: x.writers || [], cast: x.cast || [],
+    watchedYear: x.watchedYear || String(new Date().getFullYear()), rating: 0, review: '', addedAt: Date.now(),
+    tmdbId: x.tmdbId || '', mtype: x.mtype || ''
+  };
+}
+function findDupVideo(x) {
+  return db.videos.find(v => (x.tmdbId && v.tmdbId && String(v.tmdbId) === String(x.tmdbId) && v.mtype === x.mtype) ||
+    (x.year && v.title === x.title && String(v.year || '') === String(x.year)));
+}
+const listText = a => (a || []).join(', ');
+const splitList = t => String(t || '').split(/[,，、]/).map(x => x.trim()).filter(Boolean);
+function tvSubLine(v) { return [KINDS[v.kind], (v.countries || []).join('·'), v.year].filter(Boolean).join(' · '); }
+function tvStars(v) { return v.rating ? '<span style="color:var(--star)">★ ' + v.rating + '</span>' : ''; }
+
+/* ---------- 기록 목록 ---------- */
+function tvListHtml() {
+  const cnt = k => db.videos.filter(v => !k || v.kind === k).length;
+  const countries = [...new Set(db.videos.flatMap(v => v.countries || []))].sort((a, b) => a.localeCompare(b, 'ko'));
+  const so = db.settings.tvSort || '';
+  return '<div class="row" style="justify-content:space-between"><h1>내 TV</h1>' +
+    '<div class="row" style="margin-bottom:8px"><button class="btn sm" data-act="tvViewToggle">' + (tvGrid() ? '목록으로' : '포스터로') + '</button></div></div>' +
+    '<div class="chips">' + [['', '전체'], ['movie', '영화'], ['drama', '드라마'], ['anime', '애니']].map(x =>
+      '<button class="chip' + (ui.tvKind === x[0] ? ' on' : '') + '" data-act="tvKind" data-v="' + x[0] + '">' + x[1] + ' ' + cnt(x[0]) + '</button>').join('') + '</div>' +
+    '<input class="input" id="tvQ" placeholder="제목·감독·각본·배우·나라로 찾기" value="' + esc(ui.tvQ) + '">' +
+    '<div class="grid2" style="margin-top:8px">' +
+    '<select class="input" id="tvCountry"><option value="">나라: 전체</option>' + countries.map(c => '<option value="' + esc(c) + '"' + (ui.tvCountry === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>' +
+    '<select class="input" id="tvSort">' + [['', '본 연도 최신순'], ['added', '추가한 순서'], ['year', '개봉·방영 최신순'], ['rating', '별점 높은순'], ['title', '제목 가나다순']].map(o =>
+      '<option value="' + o[0] + '"' + (so === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>' +
+    '<div class="sp"></div><div id="tvList"></div>';
+}
+function renderTvList() {
+  const el = $('#tvList'); if (!el) return;
+  const q = ui.tvQ.trim().toLowerCase();
+  let list = db.videos.filter(v => (!ui.tvKind || v.kind === ui.tvKind) && (!ui.tvCountry || (v.countries || []).includes(ui.tvCountry)) &&
+    (!q || [v.title, v.originalTitle, KINDS[v.kind], (v.countries || []).join(' '), (v.directors || []).join(' '), (v.writers || []).join(' '),
+      (v.cast || []).join(' '), (v.genres || []).join(' '), v.review].join(' ').toLowerCase().includes(q)));
+  const so = db.settings.tvSort || '';
+  const byAdded = (a, b) => (b.addedAt || 0) - (a.addedAt || 0);
+  if (so === 'added') list.sort(byAdded);
+  else if (so === 'year') list.sort((a, b) => String(b.year || '0').localeCompare(String(a.year || '0')) || byAdded(a, b));
+  else if (so === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0) || byAdded(a, b));
+  else if (so === 'title') list.sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'ko'));
+  else list.sort((a, b) => String(b.watchedYear || '0').localeCompare(String(a.watchedYear || '0')) || byAdded(a, b));
+  const total = list.length; list = list.slice(0, ui.tvLimit);
+  if (!list.length) { el.innerHTML = '<div class="empty">' + (q || ui.tvKind || ui.tvCountry ? '조건에 맞는 기록이 없어요' : '아직 없어요.<br>‘영상 찾기’에서 추가해 보세요.') + '</div>'; return; }
+  const more = total > ui.tvLimit ? '<div class="row" style="justify-content:center;margin-top:16px"><button class="btn" data-act="tvMore">더 보기 (' + (total - ui.tvLimit) + '편 남음)</button></div>' : '';
+  if (tvGrid()) {
+    el.innerHTML = '<div class="grid3">' + list.map(v => '<div class="gi" data-act="tvOpen" data-id="' + v.id + '">' + gridCoverHtml(v) +
+      (!ui.tvKind ? '<span class="gtag">' + KINDS[v.kind] + '</span>' : '') + '</div>').join('') + '</div>' + more;
+    return;
+  }
+  el.innerHTML = list.map(v => {
+    const sub = [tvStars(v), v.watchedYear ? v.watchedYear + '년에 봄' : ''].filter(Boolean).join(' · ');
+    const people = (v.cast || []).length ? '<div class="meta">' + esc('출연 ' + v.cast.slice(0, 3).join(', ')) + '</div>' : '';
+    return '<div class="card book" data-act="tvOpen" data-id="' + v.id + '">' + coverHtml(v) + '<div style="min-width:0"><div class="t">' + esc(v.title) + '</div>' +
+      '<div class="meta">' + esc(tvSubLine(v)) + '</div>' + (sub ? '<div class="meta">' + sub + '</div>' : '') + people + '</div></div>';
+  }).join('') + more;
+}
+
+/* ---------- 영상 찾기 (TMDB) ---------- */
+function tvSearchHtml() {
+  const s = ui.tvs;
+  return '<h1>영상 찾기</h1>' +
+    '<form id="tvform" class="row"><input class="input" id="tvsq" type="search" enterkeyhint="search" placeholder="제목 (한국어·日本語·中文·English)" value="' + esc(s.q) + '"><button class="btn pri" type="submit">검색</button></form>' +
+    '<div class="meta" style="margin-top:8px">영화·드라마·애니를 한 번에 찾아요. 추가하면 나라·감독·각본·출연이 자동으로 채워져요.</div>' +
+    '<div id="tvResults"></div>';
+}
+function renderTvResults() {
+  const el = $('#tvResults'); if (!el) return;
+  const s = ui.tvs;
+  let h = '<div style="margin-top:10px"></div>' + s.items.map(x => {
+    const dup = findDupVideo(x);
+    const open = s.openId === x.gid;
+    const countries = (x.countryCodes || []).map(regionName).join('·');
+    const sub = [x.mtype === 'movie' ? '영화' : 'TV', countries, x.year].filter(Boolean).join(' · ');
+    const busy = s.adding === x.gid;
+    return '<div class="card"><div class="book" data-act="tvToggleResult" data-gid="' + esc(x.gid) + '">' + coverHtml(x) +
+      '<div style="min-width:0"><div class="t">' + esc(x.title) + '</div>' +
+      (x.originalTitle && x.originalTitle !== x.title ? '<div class="meta">' + esc(x.originalTitle) + '</div>' : '') +
+      '<div class="meta">' + esc(sub) + '</div>' +
+      (dup ? '<div style="margin-top:3px"><span class="tag">내 TV에 있음 · ' + KINDS[dup.kind] + '</span></div>' : '') + '</div></div>' +
+      (open ? '<div class="desc meta" style="margin:10px 0;color:var(--ink)">' + (x.description ? esc(x.description) : '<span class="meta">등록된 줄거리가 없어요.</span>') + '</div>' : '') +
+      (dup ? '<div class="row" style="margin-top:8px"><button class="btn sm" data-act="tvOpen" data-id="' + dup.id + '">내 TV에서 열기</button></div>' :
+        '<div class="row" style="margin-top:10px;flex-wrap:wrap"><span class="meta">' + (busy ? '정보 가져오는 중…' : '추가 →') + '</span>' +
+        ['movie', 'drama', 'anime'].map(k => '<button class="btn sm' + (x.kind === k ? ' pri' : '') + '"' + (s.adding ? ' disabled' : '') + ' data-act="tvAdd" data-gid="' + esc(x.gid) + '" data-v="' + k + '">' + KINDS[k] + '</button>').join('') + '</div>') +
+      '</div>';
+  }).join('');
+  if (s.loading) h += '<div class="empty">불러오는 중…</div>';
+  if (s.err) h += '<div class="empty" style="color:var(--warn)">' + esc(s.err) + '</div>';
+  if (!s.loading && !s.err && s.searched && !s.items.length) h += '<div class="empty">결과가 없어요. 원제나 다른 표기로 찾아보세요.</div>';
+  if (s.items.length && s.page < s.pages && !s.loading) h += '<div class="row" style="justify-content:center"><button class="btn" data-act="tvSearchMore">더 불러오기</button></div>';
+  h += '<div class="row" style="justify-content:center;margin-top:16px"><button class="btn" data-act="tvManual">찾는 작품이 없어요 · 직접 추가</button></div>';
+  el.innerHTML = h;
+}
+async function tvSearch(more) {
+  const s = ui.tvs; const q = s.q.trim(); if (!q) return;
+  if (!more) { s.items = []; s.page = 0; s.pages = 0; s.openId = null; }
+  s.loading = true; s.err = ''; s.searched = false; renderTvResults();
+  try {
+    if (!SERVER) throw new Error('영상 검색은 서버 주소로 열었을 때만 쓸 수 있어요. 아래 ‘직접 추가’는 쓸 수 있어요.');
+    const r = await fetch('/api/tmdb?mode=search&query=' + encodeURIComponent(q) + '&page=' + (s.page + 1), { credentials: 'same-origin' });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401) { showLogin(); throw new Error('다시 로그인해 주세요'); }
+    if (!r.ok) throw new Error(/TMDB_API_KEY/.test(d.error || '') ? 'TMDB 키가 아직 설정되지 않았어요. 아래 ‘직접 추가’로 기록할 수 있어요.' : (d.error || '검색 실패 (' + r.status + ')'));
+    s.page = d.page || s.page + 1; s.pages = d.pages || 0;
+    const seen = new Set(s.items.map(x => x.gid));
+    (d.results || []).forEach(x => { if (!seen.has(x.gid)) { seen.add(x.gid); s.items.push(x); } });
+    s.searched = true;
+  } catch (e) { s.err = e.message || '검색 실패'; }
+  s.loading = false; renderTvResults();
+}
+async function tvAdd(gid, kind) {
+  const s = ui.tvs; const x = s.items.find(i => i.gid === gid); if (!x || s.adding) return;
+  const dup = findDupVideo(x); if (dup) { toast('이미 내 TV에 있어요'); openTv(dup.id); return; }
+  s.adding = gid; renderTvResults();
+  let full = x, ok = false;
+  try {
+    const r = await fetch('/api/tmdb?mode=detail&type=' + x.mtype + '&id=' + x.tmdbId, { credentials: 'same-origin' });
+    if (r.ok) { full = Object.assign({}, x, await r.json()); ok = true; }
+  } catch (e) {}
+  const v = newVideo(Object.assign({}, full, { kind }));
+  db.videos.push(v); save(); s.adding = ''; renderTvResults();
+  toast(ok ? '“' + v.title.slice(0, 18) + '” — 내 TV에 추가했어요' : '추가했지만 나라·출연 정보는 못 가져왔어요. 상세에서 직접 넣을 수 있어요');
+}
+
+/* ---------- 상세 ---------- */
+function peopleHtml(label, arr) {
+  if (!(arr || []).length) return '';
+  return '<div class="lbl">' + label + '</div><div>' + arr.map(n => '<a href="#" class="plink" data-act="tvPerson" data-v="' + esc(n) + '">' + esc(n) + '</a>').join(', ') + '</div>';
+}
+function renderTvDetail() {
+  const el = $('#sheet');
+  const v = getVideo(ui.tvId);
+  if (!v) { el.classList.remove('open'); el.innerHTML = ''; return; }
+  const prev = el.querySelector('.body'); const st = prev ? prev.scrollTop : 0;
+  const stars = [1, 2, 3, 4, 5].map(n => '<button style="--f:' + Math.max(0, Math.min(100, (v.rating - (n - 1)) * 100)) + '%" data-act="vrate" data-n="' + n + '">★</button>').join('') +
+    (v.rating ? '<span class="num">' + v.rating + '</span>' : '<span class="num">별점 없음</span>');
+  let h = '<div class="top"><button class="btn" data-act="tvClose">‹ 닫기</button><button class="btn" data-act="tvEdit">' + (ui.tvEdit ? '수정 끝' : '정보 수정') + '</button></div><div class="body">';
+  if (ui.tvEdit) {
+    h += '<div class="lbl" style="margin-top:0">종류</div><div class="seg">' + ['movie', 'drama', 'anime'].map(k => '<button class="' + (v.kind === k ? 'on' : '') + '" data-act="vkind" data-v="' + k + '">' + KINDS[k] + '</button>').join('') + '</div>' +
+      '<div class="lbl">제목</div><input class="input" data-vf="title" value="' + esc(v.title) + '">' +
+      '<div class="lbl">원제</div><input class="input" data-vf="originalTitle" value="' + esc(v.originalTitle) + '">' +
+      '<div class="grid2"><div><div class="lbl">개봉·방영 연도</div><input class="input" data-vf="year" inputmode="numeric" maxlength="4" value="' + esc(v.year) + '"></div>' +
+      '<div><div class="lbl">나라 (쉼표로 구분)</div><input class="input" data-vf="countries" value="' + esc(listText(v.countries)) + '" placeholder="일본, 인도 …"></div></div>' +
+      '<div class="lbl">감독 (쉼표로 구분)</div><input class="input" data-vf="directors" value="' + esc(listText(v.directors)) + '">' +
+      '<div class="lbl">각본·제작·원작 (쉼표로 구분)</div><input class="input" data-vf="writers" value="' + esc(listText(v.writers)) + '">' +
+      '<div class="lbl">출연 (쉼표로 구분)</div><textarea class="input" data-vf="cast" style="min-height:64px">' + esc(listText(v.cast)) + '</textarea>' +
+      '<div class="lbl">장르 (쉼표로 구분)</div><input class="input" data-vf="genres" value="' + esc(listText(v.genres)) + '">' +
+      '<div class="lbl">포스터 이미지 주소</div><input class="input" data-vf="cover" value="' + esc(String(v.cover || '').startsWith('data:') ? '' : v.cover) + '" placeholder="' + (String(v.cover || '').startsWith('data:') ? '(직접 올린 사진 사용 중)' : 'https://…') + '">' +
+      '<div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn" data-act="vcoverUp">포스터 사진 올리기</button>' + (v.cover ? '<button class="btn" data-act="vcoverDel">포스터 지우기</button>' : '') + '<input type="file" id="vCoverUp" accept="image/*" hidden></div>' +
+      '<div class="lbl">줄거리</div><textarea class="input" data-vf="description" style="min-height:160px">' + esc(v.description) + '</textarea>';
+  } else {
+    h += '<div class="book">' + coverHtml(v, true) + '<div style="min-width:0"><div class="t" style="font-size:19px">' + esc(v.title) + '</div>' +
+      (v.originalTitle && v.originalTitle !== v.title ? '<div class="meta" style="margin-top:4px">' + esc(v.originalTitle) + '</div>' : '') +
+      '<div class="meta">' + esc(tvSubLine(v)) + '</div>' +
+      '<div style="margin-top:6px">' + (v.genres || []).map(x => '<span class="tag">' + esc(x) + '</span>').join('') + '</div></div></div>';
+  }
+  h += '<div class="lbl">별점</div><div class="stars">' + stars + '</div>' +
+    '<div class="lbl">본 연도</div><input class="input" data-vf="watchedYear" inputmode="numeric" maxlength="4" placeholder="예: ' + new Date().getFullYear() + '" value="' + esc(v.watchedYear) + '" style="max-width:140px">' +
+    '<div class="lbl">감상</div><textarea class="input" data-vf="review" style="min-height:140px" placeholder="보고 나서 느낀 점">' + esc(v.review) + '</textarea>';
+  if (!ui.tvEdit) {
+    h += peopleHtml('감독', v.directors) + peopleHtml('각본·제작·원작', v.writers) + peopleHtml('출연', v.cast);
+    if (v.description) {
+      const long = v.description.length > 260;
+      h += '<h2>줄거리</h2><div class="desc' + (long && !ui.tvDescOpen ? ' clamp' : '') + '">' + esc(v.description) + '</div>' +
+        (long ? '<button class="btn sm" style="margin-top:8px" data-act="tvDescToggle">' + (ui.tvDescOpen ? '접기' : '더 보기') + '</button>' : '');
+    }
+    if (v.tmdbId && v.mtype) h += '<div class="links"><a href="https://www.themoviedb.org/' + esc(v.mtype) + '/' + esc(v.tmdbId) + '" target="_blank" rel="noopener">TMDB ↗</a></div>';
+  }
+  h += '<div style="margin-top:34px"><button class="btn danger" data-act="tvDel">이 기록 삭제</button></div></div>';
+  el.innerHTML = h; el.classList.add('open');
+  const nb = el.querySelector('.body'); if (nb) nb.scrollTop = st;
+}
+function openTv(id) { ui.tvId = id; ui.tvEdit = false; ui.tvDescOpen = false; renderTvDetail(); const b = el_body(); if (b) b.scrollTop = 0; }
+function closeTv() { ui.tvId = null; render(); }
+
+/* ---------- 이벤트 (내 TV 전용) ---------- */
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const act = t.dataset.act, id = t.dataset.id, v = t.dataset.v;
+  const x = getVideo(ui.tvId);
+  switch (act) {
+    case 'menu': document.body.classList.add('dopen'); break;
+    case 'menuClose': document.body.classList.remove('dopen'); break;
+    case 'section': setSection(v); break;
+    case 'tvKind': ui.tvKind = v; ui.tvLimit = 100; render(); break;
+    case 'tvViewToggle': db.settings.tvView = tvGrid() ? 'list' : 'grid'; save(); render(); break;
+    case 'tvMore': ui.tvLimit += 100; renderTvList(); break;
+    case 'tvOpen': openTv(id); break;
+    case 'tvClose': closeTv(); break;
+    case 'tvEdit': ui.tvEdit = !ui.tvEdit; renderTvDetail(); break;
+    case 'tvDescToggle': ui.tvDescOpen = !ui.tvDescOpen; renderTvDetail(); break;
+    case 'vkind': if (x) { x.kind = v; save(); renderTvDetail(); } break;
+    case 'vrate': if (x) { const r = t.getBoundingClientRect(); const val = Number(t.dataset.n) - ((e.clientX - r.left) < r.width / 2 ? 0.5 : 0); x.rating = x.rating === val ? 0 : val; save(); renderTvDetail(); } break;
+    case 'tvPerson': e.preventDefault(); ui.tvQ = v; ui.tvKind = ''; ui.tvCountry = ''; ui.tvLimit = 100; ui.tvId = null; ui.tab = 'tvlist'; render(); $('#view').scrollTop = 0; break;
+    case 'tvDel': if (x && confirm('“' + x.title + '”을(를) 삭제할까요?')) { db.videos = db.videos.filter(y => y.id !== x.id); save(); closeTv(); } break;
+    case 'vcoverUp': $('#vCoverUp').click(); break;
+    case 'vcoverDel': if (x) { x.cover = ''; save(); renderTvDetail(); } break;
+    case 'tvToggleResult': ui.tvs.openId = ui.tvs.openId === t.dataset.gid ? null : t.dataset.gid; renderTvResults(); break;
+    case 'tvAdd': tvAdd(t.dataset.gid, v); break;
+    case 'tvSearchMore': tvSearch(true); break;
+    case 'tvManual': {
+      const nv = newVideo({ title: ui.tvs.q.trim() || '새 작품', kind: 'drama' });
+      db.videos.push(nv); save(); openTv(nv.id); ui.tvEdit = true; renderTvDetail(); break;
+    }
+  }
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'tvQ') { ui.tvQ = t.value; ui.tvLimit = 100; renderTvList(); }
+  else if (t.id === 'tvsq') ui.tvs.q = t.value;
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'tvCountry') { ui.tvCountry = t.value; ui.tvLimit = 100; renderTvList(); return; }
+  if (t.id === 'tvSort') { db.settings.tvSort = t.value; save(); renderTvList(); return; }
+  if (t.id === 'vCoverUp') {
+    const f = t.files[0], x = getVideo(ui.tvId); t.value = '';
+    if (!f || !x) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => {
+      const w = Math.min(400, img.width), hgt = Math.round(img.height * w / img.width);
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = hgt;
+      cv.getContext('2d').drawImage(img, 0, 0, w, hgt); URL.revokeObjectURL(url);
+      x.cover = cv.toDataURL('image/jpeg', 0.82); save(); renderTvDetail(); toast('포스터를 올렸어요');
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); toast('이 사진은 읽을 수 없어요'); };
+    img.src = url; return;
+  }
+  if (t.dataset && t.dataset.vf) {
+    const x = getVideo(ui.tvId); if (!x) return;
+    const f = t.dataset.vf, val = t.value.trim();
+    if (['countries', 'genres', 'directors', 'writers', 'cast'].includes(f)) x[f] = splitList(val);
+    else if (f === 'review' || f === 'description') x[f] = t.value;
+    else if (f === 'watchedYear' || f === 'year') {
+      if (val && !/^\d{4}$/.test(val)) { toast('연도는 숫자 4자리로 적어 주세요 (예: 2026)'); t.value = x[f] || ''; return; }
+      x[f] = val;
+    }
+    else x[f] = val;
+    save();
+  }
+});
+document.addEventListener('submit', e => {
+  if (e.target.id === 'tvform') { e.preventDefault(); const q = $('#tvsq'); ui.tvs.q = q.value; q.blur(); tvSearch(false); }
+});
 
 /* ---------- 이벤트 ---------- */
 document.addEventListener('click', async e => {

@@ -1,5 +1,5 @@
-// 내 서재 서버: 로그인 + 책 저장(D1) + 카카오 검색 프록시
-// 필요한 비밀값(Secrets): APP_PASSWORD, KAKAO_REST_KEY
+// 내 서재 서버: 로그인 + 책·영상 저장(D1) + 카카오·TMDB 검색 프록시
+// 필요한 비밀값(Secrets): APP_PASSWORD, KAKAO_REST_KEY, TMDB_API_KEY(영상 검색용)
 const enc = new TextEncoder();
 const MONTH = 60 * 60 * 24 * 30;
 let schemaReady = false;
@@ -26,6 +26,7 @@ async function ensureSchema(db) {
   await db.batch([
     db.prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)'),
     db.prepare('CREATE TABLE IF NOT EXISTS books (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS videos (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL)'),
     db.prepare("INSERT OR IGNORE INTO kv (k, v) VALUES ('rev', '0')"),
   ]);
   schemaReady = true;
@@ -80,12 +81,29 @@ async function login(req, env) {
   return json({ ok: true }, 200, { 'set-cookie': 'session=' + token + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=' + MONTH });
 }
 
+async function readRows(env, table) {
+  const rows = await env.DB.prepare('SELECT data FROM ' + table).all();
+  return rows.results.map(r => { try { return JSON.parse(r.data); } catch (e) { return null; } }).filter(Boolean);
+}
 async function getDb(env) {
-  const rows = await env.DB.prepare('SELECT data FROM books').all();
-  const books = rows.results.map(r => { try { return JSON.parse(r.data); } catch (e) { return null; } }).filter(Boolean);
+  const books = await readRows(env, 'books');
+  const videos = await readRows(env, 'videos');
   let settings = {};
   try { settings = JSON.parse((await kvGet(env.DB, 'settings')) || '{}'); } catch (e) {}
-  return json({ rev: Number(await kvGet(env.DB, 'rev')) || 0, books, settings });
+  return json({ rev: Number(await kvGet(env.DB, 'rev')) || 0, books, videos, settings });
+}
+
+// 표(books/videos) 내용을 받은 목록과 똑같이 맞추는 문장들을 만든다 (table은 코드 안의 고정 이름만 사용)
+async function diffRows(env, table, items, stmts, now) {
+  const existing = new Map((await env.DB.prepare('SELECT id, data FROM ' + table).all()).results.map(r => [r.id, r.data]));
+  const keep = new Set();
+  for (const b of items) {
+    if (!b || !b.id) continue;
+    keep.add(b.id);
+    const data = JSON.stringify(b);
+    if (existing.get(b.id) !== data) stmts.push(env.DB.prepare('INSERT INTO ' + table + ' (id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at').bind(b.id, data, now));
+  }
+  for (const id of existing.keys()) if (!keep.has(id)) stmts.push(env.DB.prepare('DELETE FROM ' + table + ' WHERE id = ?').bind(id));
 }
 
 async function putDb(req, env) {
@@ -97,15 +115,10 @@ async function putDb(req, env) {
   const cas = await env.DB.prepare("UPDATE kv SET v = CAST(CAST(v AS INTEGER) + 1 AS TEXT) WHERE k = 'rev' AND CAST(v AS INTEGER) = ?").bind(baseRev).run();
   if (!cas.meta.changes) return json({ error: 'conflict', rev: Number(await kvGet(env.DB, 'rev')) || 0 }, 409);
 
-  const existing = new Map((await env.DB.prepare('SELECT id, data FROM books').all()).results.map(r => [r.id, r.data]));
-  const now = Date.now(); const stmts = []; const keep = new Set();
-  for (const b of body.books) {
-    if (!b || !b.id) continue;
-    keep.add(b.id);
-    const data = JSON.stringify(b);
-    if (existing.get(b.id) !== data) stmts.push(env.DB.prepare('INSERT INTO books (id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at').bind(b.id, data, now));
-  }
-  for (const id of existing.keys()) if (!keep.has(id)) stmts.push(env.DB.prepare('DELETE FROM books WHERE id = ?').bind(id));
+  const now = Date.now(); const stmts = [];
+  await diffRows(env, 'books', body.books, stmts, now);
+  // 옛 버전 앱은 videos를 보내지 않으므로, 없을 때는 영상 기록을 건드리지 않는다
+  if (Array.isArray(body.videos)) await diffRows(env, 'videos', body.videos, stmts, now);
   const settings = { ...(body.settings || {} ) }; delete settings.kakaoKey;
   stmts.push(env.DB.prepare("INSERT INTO kv (k, v) VALUES ('settings', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(settings)));
   for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
@@ -122,6 +135,68 @@ async function kakao(url, env) {
   const r = await fetch('https://dapi.kakao.com/v3/search/book?query=' + encodeURIComponent(q) + '&size=' + size + '&page=' + page + target,
     { headers: { Authorization: 'KakaoAK ' + env.KAKAO_REST_KEY } });
   return new Response(await r.text(), { status: r.status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
+
+// 영화·드라마·애니 검색: TMDB 프록시 (Secret: TMDB_API_KEY — v3 키 또는 v4 읽기 토큰 모두 가능)
+const TMDB_IMG = 'https://image.tmdb.org/t/p/w342';
+async function tmdbGet(env, path, params) {
+  const key = String(env.TMDB_API_KEY || '').trim();
+  const u = new URL('https://api.themoviedb.org/3' + path);
+  for (const [k, v] of Object.entries(params || {})) u.searchParams.set(k, v);
+  const headers = { accept: 'application/json' };
+  if (key.length > 40) headers.authorization = 'Bearer ' + key; else u.searchParams.set('api_key', key);
+  const r = await fetch(u.toString(), { headers });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.status_message || ('TMDB 오류 (' + r.status + ')'));
+  return d;
+}
+// 애니메이션 장르(16)이면서 일본·중국·한국 작품이면 '애니', 아니면 영화/드라마
+function guessKind(mtype, genreIds, lang) {
+  if ((genreIds || []).includes(16) && ['ja', 'zh', 'cn', 'ko'].includes(lang)) return 'anime';
+  return mtype === 'movie' ? 'movie' : 'drama';
+}
+const yearOf = x => String(x || '').slice(0, 4);
+const uniq = a => [...new Set(a.filter(Boolean))];
+async function tmdbSearch(url, env) {
+  const q = (url.searchParams.get('query') || '').trim();
+  if (!q) return json({ error: 'query 필요' }, 400);
+  const page = Math.min(20, Math.max(1, Number(url.searchParams.get('page')) || 1));
+  const d = await tmdbGet(env, '/search/multi', { query: q, language: 'ko-KR', include_adult: 'false', page: String(page) });
+  const results = (d.results || []).filter(x => x.media_type === 'movie' || x.media_type === 'tv').map(x => ({
+    gid: 'tmdb:' + x.media_type + ':' + x.id, tmdbId: String(x.id), mtype: x.media_type,
+    title: x.title || x.name || '', originalTitle: x.original_title || x.original_name || '',
+    year: yearOf(x.release_date || x.first_air_date), cover: x.poster_path ? TMDB_IMG + x.poster_path : '',
+    description: x.overview || '', lang: x.original_language || '', countryCodes: x.origin_country || [],
+    kind: guessKind(x.media_type, x.genre_ids, x.original_language),
+  }));
+  return json({ page: d.page || page, pages: d.total_pages || 0, results });
+}
+async function tmdbDetail(url, env) {
+  const type = url.searchParams.get('type');
+  const id = String(url.searchParams.get('id') || '').replace(/\D/g, '');
+  if (!['movie', 'tv'].includes(type) || !id) return json({ error: 'type, id 필요' }, 400);
+  const d = await tmdbGet(env, '/' + type + '/' + id, { language: 'ko-KR', append_to_response: 'credits' });
+  const crew = (d.credits && d.credits.crew) || [], cast = (d.credits && d.credits.cast) || [];
+  const WJOBS = ['Screenplay', 'Writer', 'Story', 'Teleplay', 'Novel', 'Author', 'Original Story'];
+  const directors = uniq(crew.filter(c => c.job === 'Director').map(c => c.name)).slice(0, 6);
+  // 드라마는 회차마다 작가가 달라서, 제작·원작(created_by)을 먼저 넣는다
+  const writers = uniq((type === 'tv' ? (d.created_by || []).map(c => c.name) : []).concat(crew.filter(c => WJOBS.includes(c.job)).map(c => c.name))).slice(0, 6);
+  const countryCodes = uniq(type === 'movie' ? (d.production_countries || []).map(c => c.iso_3166_1) : (d.origin_country || []))
+    .slice(0, 4);
+  return json({
+    tmdbId: String(d.id), mtype: type, title: d.title || d.name || '', originalTitle: d.original_title || d.original_name || '',
+    year: yearOf(d.release_date || d.first_air_date), cover: d.poster_path ? TMDB_IMG + d.poster_path : '',
+    description: d.overview || '', genres: (d.genres || []).map(g => g.name), countryCodes,
+    directors, writers, cast: uniq(cast.map(c => c.name)).slice(0, 15), lang: d.original_language || '',
+    kind: guessKind(type, (d.genres || []).map(g => g.id), d.original_language),
+  });
+}
+async function tmdb(url, env) {
+  if (!env.TMDB_API_KEY) return json({ error: 'TMDB_API_KEY가 설정되지 않았어요' }, 500);
+  try {
+    return url.searchParams.get('mode') === 'detail' ? await tmdbDetail(url, env) : await tmdbSearch(url, env);
+  } catch (e) { return json({ error: String(e && e.message || e) }, 502); }
 }
 
 
@@ -185,6 +260,7 @@ export default {
       if (url.pathname === '/api/db' && req.method === 'PUT') return await putDb(req, env);
       if (url.pathname === '/api/kakao' && req.method === 'GET') return await kakao(url, env);
       if (url.pathname === '/api/library' && req.method === 'GET') return await library(url);
+      if (url.pathname === '/api/tmdb' && req.method === 'GET') return await tmdb(url, env);
       return json({ error: 'not found' }, 404);
     } catch (e) {
       return json({ error: 'server error', detail: String(e && e.message || e) }, 500);
