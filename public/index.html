@@ -800,7 +800,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 영상 ' + db.videos.length + '편 · 앱 버전 28 (보고 싶은 영상)' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 영상 ' + db.videos.length + '편 · 앱 버전 29 (구글 시트 가져오기)' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -1216,6 +1216,7 @@ function tvListHtml() {
     '<div class="row" style="margin-bottom:8px"><button class="btn sm" data-act="tvViewToggle">' + (tvGrid() ? '목록으로' : '포스터로') + '</button></div></div>' +
     '<div class="chips"><button class="chip' + (ui.tvWant ? ' on' : '') + '" data-act="tvWant">보고 싶은 ' + wantN + '</button>' + [['', '전체'], ['movie', '영화'], ['drama', '드라마'], ['anime', '애니']].map(x =>
       '<button class="chip' + (ui.tvKind === x[0] ? ' on' : '') + '" data-act="tvKind" data-v="' + x[0] + '">' + x[1] + ' ' + cnt(x[0]) + '</button>').join('') + '</div>' +
+    (ui.tvWant ? '<div class="row" style="margin:0 0 10px;flex-wrap:wrap"><button class="btn sm" data-act="sheetImport">구글 시트에서 가져오기</button><span class="meta" id="sheetMsg"></span></div>' : '') +
     '<input class="input" id="tvQ" placeholder="제목·감독·각본·배우·나라로 찾기" value="' + esc(ui.tvQ) + '">' +
     '<div class="grid2" style="margin-top:8px">' +
     '<select class="input" id="tvCountry"><option value="">나라: 전체</option>' + countries.map(c => '<option value="' + esc(c) + '"' + (ui.tvCountry === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>' +
@@ -1372,6 +1373,77 @@ function renderTvDetail() {
 function openTv(id) { ui.tvId = id; ui.tvEdit = false; ui.tvDescOpen = false; renderTvDetail(); const b = el_body(); if (b) b.scrollTop = 0; }
 function closeTv() { ui.tvId = null; render(); }
 
+/* ---------- 구글 시트에서 가져오기 (보고 싶은 영상) ---------- */
+const normTitle = t => String(t || '').toLowerCase().replace(/[\s\-:·,.()\[\]!?'"~]/g, '');
+const sheetKey = x => normTitle(x.title) + '|' + String(x.year || '');
+function hasVideo(x) {
+  const t = normTitle(x.title), o = normTitle(x.originalTitle);
+  return db.videos.some(v => {
+    const same = normTitle(v.title) === t || (o && normTitle(v.originalTitle) === o);
+    return same && (!x.year || !v.year || String(x.year) === String(v.year));
+  });
+}
+let sheetBusy = false;
+// 시트에 제목만 있어도 TMDB에서 포스터·나라·감독·출연을 찾아 빈 칸만 채운다 (연도가 있으면 연도가 맞는 첫 결과, 없으면 제목이 같은 결과만 사용)
+async function enrichFromTmdb(x, state) {
+  if (state.off) return x;
+  try {
+    const r = await fetch('/api/tmdb?mode=search&query=' + encodeURIComponent(x.title), { credentials: 'same-origin' });
+    if (!r.ok) { if (r.status === 500) state.off = true; return x; }
+    const list = (await r.json()).results || [];
+    const wantType = x.kind === 'movie' ? 'movie' : x.kind === 'drama' ? 'tv' : '';
+    const t = normTitle(x.title), o = normTitle(x.originalTitle);
+    const hit = list.find(c => (!wantType || c.mtype === wantType) &&
+      (x.year ? String(c.year) === String(x.year) : (normTitle(c.title) === t || (o && normTitle(c.originalTitle) === o))));
+    if (!hit) return x;
+    const d = await fetch('/api/tmdb?mode=detail&type=' + hit.mtype + '&id=' + hit.tmdbId, { credentials: 'same-origin' });
+    if (!d.ok) return x;
+    const f = await d.json();
+    const pick = (a, b) => (a && a.length ? a : b);
+    return Object.assign({}, x, {
+      kind: x.kind || f.kind, originalTitle: x.originalTitle || f.originalTitle, year: x.year || f.year, cover: f.cover || '',
+      description: x.description || f.description, genres: f.genres || [],
+      countries: pick(x.countries, (f.countryCodes || []).map(regionName)),
+      directors: pick(x.directors, f.directors), writers: pick(x.writers, f.writers), cast: pick(x.cast, f.cast),
+      tmdbId: f.tmdbId, mtype: f.mtype
+    });
+  } catch (e) { return x; }
+}
+async function sheetImport() {
+  if (sheetBusy) return;
+  const msg = $('#sheetMsg'); const say = t => { if (msg) msg.textContent = t; };
+  if (!SERVER) { toast('구글 시트 가져오기는 서버 주소로 열었을 때만 쓸 수 있어요'); return; }
+  sheetBusy = true; say('시트 읽는 중…');
+  try {
+    const r = await fetch('/api/sheet', { credentials: 'same-origin' });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401) { showLogin(); throw new Error('다시 로그인해 주세요'); }
+    if (!r.ok) throw new Error(d.error || ('시트를 읽지 못했어요 (' + r.status + ')'));
+    const seen = new Set(db.settings.sheetSeen || []);
+    const fresh = []; let skipped = 0;
+    for (const x of d.items || []) {
+      const k = sheetKey(x);
+      if (seen.has(k) || hasVideo(x)) { seen.add(k); skipped++; continue; }
+      fresh.push(x);
+    }
+    const batch = fresh.slice(0, 25), state = { off: false };
+    let added = 0;
+    for (let i = 0; i < batch.length; i++) {
+      say('가져오는 중 (' + (i + 1) + '/' + batch.length + ')');
+      const full = await enrichFromTmdb(batch[i], state);
+      db.videos.push(newVideo(Object.assign({}, full, { want: true, kind: full.kind || 'drama' })));
+      seen.add(sheetKey(batch[i])); added++;
+    }
+    db.settings.sheetSeen = [...seen].slice(-3000);
+    save();
+    const left = fresh.length - batch.length;
+    say('');
+    toast(added ? added + '편을 보고 싶은 목록에 담았어요' + (left > 0 ? ' · ' + left + '편 남음, 한 번 더 눌러 주세요' : '') : '새로 들어온 작품이 없어요' + (skipped ? ' (이미 가져온 ' + skipped + '편)' : ''));
+    render();
+  } catch (e) { say(''); toast(e.message || '가져오기 실패'); }
+  sheetBusy = false;
+}
+
 /* ---------- 이벤트 (내 TV 전용) ---------- */
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return;
@@ -1382,6 +1454,7 @@ document.addEventListener('click', async e => {
     case 'menuClose': document.body.classList.remove('dopen'); break;
     case 'section': setSection(v); break;
     case 'tvKind': ui.tvKind = v; ui.tvLimit = 100; render(); break;
+    case 'sheetImport': sheetImport(); break;
     case 'tvWant': ui.tvWant = !ui.tvWant; ui.tvLimit = 100; render(); break;
     case 'tvWatched': if (x) { x.want = false; if (!x.watchedYear) x.watchedYear = String(new Date().getFullYear()); save(); renderTvDetail(); toast('내 기록으로 옮겼어요. 별점과 감상을 남겨 보세요'); } break;
     case 'tvViewToggle': db.settings.tvView = tvGrid() ? 'list' : 'grid'; save(); render(); break;

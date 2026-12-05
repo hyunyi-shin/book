@@ -1,5 +1,5 @@
 // 내 서재 서버: 로그인 + 책·영상 저장(D1) + 카카오·TMDB 검색 프록시
-// 필요한 비밀값(Secrets): APP_PASSWORD, KAKAO_REST_KEY, TMDB_API_KEY(영상 검색용)
+// 필요한 비밀값(Secrets): APP_PASSWORD, KAKAO_REST_KEY, TMDB_API_KEY(영상 검색용), GOOGLE_SA_JSON(구글 시트 읽기용)
 const enc = new TextEncoder();
 const MONTH = 60 * 60 * 24 * 30;
 let schemaReady = false;
@@ -200,6 +200,86 @@ async function tmdb(url, env) {
 }
 
 
+// 구글 시트에서 '보고 싶은 영상' 목록 읽기 (서비스 계정, 읽기 전용)
+// 필요한 설정: Secret GOOGLE_SA_JSON(서비스 계정 키 JSON 전체), 변수 VIDEO_SHEET_ID, (선택) VIDEO_SHEET_TAB
+let gToken = null;
+const b64uStr = str => b64url(enc.encode(str));
+function pemToBuf(pem) {
+  const bin = atob(pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''));
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u.buffer;
+}
+async function googleToken(env) {
+  const now = Math.floor(Date.now() / 1000);
+  if (gToken && gToken.exp > now + 60) return gToken.t;
+  let sa;
+  try { sa = JSON.parse(env.GOOGLE_SA_JSON); } catch (e) { throw new Error('GOOGLE_SA_JSON 형식이 올바르지 않아요'); }
+  if (!sa.client_email || !sa.private_key) throw new Error('GOOGLE_SA_JSON에 client_email, private_key가 없어요');
+  const head = b64uStr(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = b64uStr(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/spreadsheets.readonly', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
+  const key = await crypto.subtle.importKey('pkcs8', pemToBuf(sa.private_key), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const sig = b64url(new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(head + '.' + claim))));
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') + '&assertion=' + head + '.' + claim + '.' + sig,
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('구글 인증 실패: ' + (d.error_description || d.error || r.status));
+  gToken = { t: d.access_token, exp: now + (d.expires_in || 3600) };
+  return gToken.t;
+}
+const normH = h => String(h || '').toLowerCase().replace(/[\s_·\-]/g, '');
+const SHEET_COLS = {
+  kind: ['종류', 'kind', 'type', '구분'], title: ['제목', 'title', '작품명'], originalTitle: ['원제', 'originaltitle', '원어제목'],
+  year: ['연도', 'year', '개봉연도', '방영연도'], countries: ['나라', '국가', 'country', 'countries'],
+  directors: ['감독', 'director', 'directors'], writers: ['각본', '각본제작원작', '작가', 'writer', 'writers'],
+  cast: ['출연', '배우', '출연진', 'cast'], description: ['줄거리', '소개', 'description', 'overview'],
+};
+function sheetKind(v) {
+  const k = normH(v);
+  if (['영화', 'movie', 'film'].includes(k)) return 'movie';
+  if (['드라마', 'tv', 'series', 'show', '시리즈'].includes(k)) return 'drama';
+  if (['애니', '애니메이션', 'anime', 'animation'].includes(k)) return 'anime';
+  return '';
+}
+const splitCell = t => String(t || '').split(/[,，、]/).map(x => x.trim()).filter(Boolean);
+function mapSheetRows(values) {
+  if (!values || values.length < 2) return [];
+  const head = values[0].map(normH);
+  const idx = {};
+  for (const [f, names] of Object.entries(SHEET_COLS)) idx[f] = head.findIndex(h => names.includes(h));
+  const cell = (row, f) => (idx[f] >= 0 ? String(row[idx[f]] == null ? '' : row[idx[f]]).trim() : '');
+  const items = [];
+  for (const row of values.slice(1)) {
+    const title = cell(row, 'title');
+    if (!title) continue;
+    const y = cell(row, 'year').match(/\d{4}/);
+    items.push({
+      title, originalTitle: cell(row, 'originalTitle'), kind: sheetKind(cell(row, 'kind')), year: y ? y[0] : '',
+      countries: splitCell(cell(row, 'countries')), directors: splitCell(cell(row, 'directors')), writers: splitCell(cell(row, 'writers')),
+      cast: splitCell(cell(row, 'cast')), description: cell(row, 'description'),
+    });
+  }
+  return items;
+}
+async function sheetList(env) {
+  if (!env.GOOGLE_SA_JSON || !env.VIDEO_SHEET_ID) return json({ error: '구글 시트 설정(GOOGLE_SA_JSON, VIDEO_SHEET_ID)이 아직 없어요' }, 500);
+  try {
+    const tok = await googleToken(env);
+    const tab = env.VIDEO_SHEET_TAB || '보고 싶은 영상';
+    const r = await fetch('https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(env.VIDEO_SHEET_ID) + '/values/' + encodeURIComponent("'" + tab.replace(/'/g, "''") + "'!A:Z"),
+      { headers: { authorization: 'Bearer ' + tok } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const m = (d.error && d.error.message) || ('HTTP ' + r.status);
+      throw new Error(r.status === 403 || r.status === 404 ? '시트를 읽을 수 없어요. 서비스 계정 이메일을 시트에 공유했는지, 탭 이름이 맞는지 확인해 주세요 (' + m + ')' : m);
+    }
+    return json({ items: mapSheetRows(d.values) });
+  } catch (e) { return json({ error: String(e && e.message || e) }, 502); }
+}
+
+
 // 전자도서관 소장·대출 현황 조회 (교보 전자도서관 플랫폼 공통 검색 주소)
 const LIBS = {
   ddm: { name: '동대문구립', base: 'https://e-book.l4d.or.kr' },
@@ -261,6 +341,7 @@ export default {
       if (url.pathname === '/api/kakao' && req.method === 'GET') return await kakao(url, env);
       if (url.pathname === '/api/library' && req.method === 'GET') return await library(url);
       if (url.pathname === '/api/tmdb' && req.method === 'GET') return await tmdb(url, env);
+      if (url.pathname === '/api/sheet' && req.method === 'GET') return await sheetList(env);
       return json({ error: 'not found' }, 404);
     } catch (e) {
       return json({ error: 'server error', detail: String(e && e.message || e) }, 500);

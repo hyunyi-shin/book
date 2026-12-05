@@ -6,6 +6,7 @@
     "directory": "./public",
     "run_worker_first": ["/api/*"]
   },
+  "vars": { "VIDEO_SHEET_ID": "1JyIH7FyNtOcUH48XG6yTqcLh5pJ6xww3bmN0OuV60eU", "VIDEO_SHEET_TAB": "보고 싶은 영상" },
   "d1_databases": [
     { "binding": "DB", "database_name": "bookshelf" }
   ]
