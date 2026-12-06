@@ -291,6 +291,8 @@ function subLine(b){
 }
 
 /* ---------- 검색 (Google Books) ---------- */
+/* 전자책 판별: 구글은 saleInfo.isEbook 플래그가 있고, 카카오는 플래그가 없어 제목 표기((eBook)·[전자책])로만 판단 */
+const EBOOK_RE = /e-?book|이북|전자\s?책|전자도서/i;
 function mapVolume(v){
   const i = v.volumeInfo || {};
   const ids = i.industryIdentifiers || [];
@@ -300,7 +302,8 @@ function mapVolume(v){
   return {
     gid: v.id, title: [i.title, i.subtitle].filter(Boolean).join(': '), authors: i.authors || [],
     publisher: i.publisher || '', year: (i.publishedDate || '').slice(0,4), isbn, cover,
-    description: stripHtml(i.description), pageCount: i.pageCount || '', lang: i.language || ''
+    description: stripHtml(i.description), pageCount: i.pageCount || '', lang: i.language || '',
+    ebook: (v.saleInfo || {}).isEbook === true || EBOOK_RE.test(i.title || ''), src: 'Google'
   };
 }
 function mapKakao(d){
@@ -310,7 +313,8 @@ function mapKakao(d){
   return {
     gid: 'kakao:' + (isbn || d.title), title: d.title || '', authors: (d.authors || []).concat(tr),
     publisher: d.publisher || '', year: (d.datetime || '').slice(0, 4), isbn, cover: (d.thumbnail || '').replace(/^http:/, 'https:'),
-    description: d.contents || '', pageCount: '', lang: 'ko', price: d.price > 0 ? d.price : ''
+    description: d.contents || '', pageCount: '', lang: 'ko', price: d.price > 0 ? d.price : '',
+    ebook: EBOOK_RE.test(d.title || ''), src: '카카오'
   };
 }
 /* 제목 비교: (양장)·(반양장)·(개정판) 같은 괄호 표기는 무시, 단 '원피스 1'과 '원피스 10'은 구분 */
@@ -561,8 +565,8 @@ function renderResults(){
       '<div style="min-width:0"><div class="t">' + esc(x.title) + '</div>' +
       '<div class="meta">' + esc(x.authors.join(', ')) + '</div>' +
       '<div class="meta">' + esc([x.publisher, x.year, x.pageCount ? x.pageCount + '쪽' : ''].filter(Boolean).join(' · ')) + '</div>' +
-      (x.isbn ? '<div class="meta">ISBN ' + esc(x.isbn) + '</div>' : '') +
-      (dup ? '<div style="margin-top:3px"><span class="tag">서재에 있음 · ' + STATUS[dup.status] + '</span></div>' : '') + '</div></div>' +
+      (x.isbn ? '<div class="meta">ISBN ' + esc(x.isbn) + (x.src ? ' · ' + x.src : '') + '</div>' : '') +
+      ((x.ebook || dup) ? '<div style="margin-top:3px">' + (x.ebook ? '<span class="tag">전자책</span>' : '') + (dup ? '<span class="tag">서재에 있음 · ' + STATUS[dup.status] + '</span>' : '') + '</div>' : '') + '</div></div>' +
       (open ? '<div class="desc meta" style="margin:10px 0;color:var(--ink)">' + (x.description ? esc(x.description) : '<span class="meta">등록된 소개가 없어요.</span>') + '</div>' : '') +
       (dup ? '<div class="row" style="margin-top:8px"><button class="btn sm" data-act="open" data-id="' + dup.id + '">서재에서 열기</button></div>' :
       '<div class="row" style="margin-top:10px"><button class="btn sm pri" data-act="add" data-gid="' + esc(x.gid) + '" data-v="want">읽고 싶어요</button>' +
