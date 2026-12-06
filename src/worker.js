@@ -235,6 +235,7 @@ const SHEET_COLS = {
   year: ['연도', 'year', '개봉연도', '방영연도'], countries: ['나라', '국가', 'country', 'countries'],
   directors: ['감독', 'director', 'directors'], writers: ['각본', '각본제작원작', '작가', 'writer', 'writers'],
   cast: ['출연', '배우', '출연진', 'cast'], description: ['줄거리', '소개', 'description', 'overview'],
+  platform: ['시청플랫폼', '플랫폼', '시청처', 'platform'],
 };
 function sheetKind(v) {
   const k = normH(v);
@@ -258,7 +259,7 @@ function mapSheetRows(values) {
     items.push({
       title, originalTitle: cell(row, 'originalTitle'), kind: sheetKind(cell(row, 'kind')), year: y ? y[0] : '',
       countries: splitCell(cell(row, 'countries')), directors: splitCell(cell(row, 'directors')), writers: splitCell(cell(row, 'writers')),
-      cast: splitCell(cell(row, 'cast')), description: cell(row, 'description'),
+      cast: splitCell(cell(row, 'cast')), description: cell(row, 'description'), platform: cell(row, 'platform'),
     });
   }
   return items;

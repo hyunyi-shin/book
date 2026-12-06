@@ -800,7 +800,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 영상 ' + db.videos.length + '편 · 앱 버전 29 (구글 시트 가져오기)' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 영상 ' + db.videos.length + '편 · 앱 버전 30 (시청 플랫폼)' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -1194,7 +1194,7 @@ function newVideo(x) {
     countries: x.countries || (x.countryCodes || []).map(regionName),
     directors: x.directors || [], writers: x.writers || [], cast: x.cast || [],
     want: !!x.want, watchedYear: x.watchedYear != null ? x.watchedYear : (x.want ? '' : String(new Date().getFullYear())), rating: 0, review: '', addedAt: Date.now(),
-    tmdbId: x.tmdbId || '', mtype: x.mtype || ''
+    tmdbId: x.tmdbId || '', mtype: x.mtype || '', platform: x.platform || ''
   };
 }
 function findDupVideo(x) {
@@ -1229,7 +1229,7 @@ function renderTvList() {
   const q = ui.tvQ.trim().toLowerCase();
   let list = db.videos.filter(v => (q || !!v.want === ui.tvWant) && (!ui.tvKind || v.kind === ui.tvKind) && (!ui.tvCountry || (v.countries || []).includes(ui.tvCountry)) &&
     (!q || [v.title, v.originalTitle, KINDS[v.kind], (v.countries || []).join(' '), (v.directors || []).join(' '), (v.writers || []).join(' '),
-      (v.cast || []).join(' '), (v.genres || []).join(' '), v.review].join(' ').toLowerCase().includes(q)));
+      (v.cast || []).join(' '), (v.genres || []).join(' '), v.platform, v.review].join(' ').toLowerCase().includes(q)));
   const so = db.settings.tvSort || '';
   const byAdded = (a, b) => (b.addedAt || 0) - (a.addedAt || 0);
   if (so === 'added') list.sort(byAdded);
@@ -1249,7 +1249,8 @@ function renderTvList() {
     const sub = v.want ? '보고 싶은' : [tvStars(v), v.watchedYear ? v.watchedYear + '년에 봄' : ''].filter(Boolean).join(' · ');
     const people = (v.cast || []).length ? '<div class="meta">' + esc('출연 ' + v.cast.slice(0, 3).join(', ')) + '</div>' : '';
     return '<div class="card book" data-act="tvOpen" data-id="' + v.id + '">' + coverHtml(v) + '<div style="min-width:0"><div class="t">' + esc(v.title) + '</div>' +
-      '<div class="meta">' + esc(tvSubLine(v)) + '</div>' + (sub ? '<div class="meta">' + sub + '</div>' : '') + people + '</div></div>';
+      '<div class="meta">' + esc(tvSubLine(v)) + '</div>' + (sub ? '<div class="meta">' + sub + '</div>' : '') + people +
+      (v.platform ? '<div class="meta">시청: ' + esc(v.platform.replace(/\s*·\s*20\d\d\.\d\d 기준$/, '')) + '</div>' : '') + '</div></div>';
   }).join('') + more;
 }
 
@@ -1344,6 +1345,7 @@ function renderTvDetail() {
       '<div class="lbl">각본·제작·원작 (쉼표로 구분)</div><input class="input" data-vf="writers" value="' + esc(listText(v.writers)) + '">' +
       '<div class="lbl">출연 (쉼표로 구분)</div><textarea class="input" data-vf="cast" style="min-height:64px">' + esc(listText(v.cast)) + '</textarea>' +
       '<div class="lbl">장르 (쉼표로 구분)</div><input class="input" data-vf="genres" value="' + esc(listText(v.genres)) + '">' +
+      '<div class="lbl">시청 플랫폼</div><textarea class="input" data-vf="platform" style="min-height:64px" placeholder="넷플릭스, 아이치이 …">' + esc(v.platform) + '</textarea>' +
       '<div class="lbl">포스터 이미지 주소</div><input class="input" data-vf="cover" value="' + esc(String(v.cover || '').startsWith('data:') ? '' : v.cover) + '" placeholder="' + (String(v.cover || '').startsWith('data:') ? '(직접 올린 사진 사용 중)' : 'https://…') + '">' +
       '<div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn" data-act="vcoverUp">포스터 사진 올리기</button>' + (v.cover ? '<button class="btn" data-act="vcoverDel">포스터 지우기</button>' : '') + '<input type="file" id="vCoverUp" accept="image/*" hidden></div>' +
       '<div class="lbl">줄거리</div><textarea class="input" data-vf="description" style="min-height:160px">' + esc(v.description) + '</textarea>';
@@ -1359,6 +1361,7 @@ function renderTvDetail() {
     '<div class="lbl">감상</div><textarea class="input" data-vf="review" style="min-height:140px" placeholder="보고 나서 느낀 점">' + esc(v.review) + '</textarea>';
   if (!ui.tvEdit) {
     h += peopleHtml('감독', v.directors) + peopleHtml('각본·제작·원작', v.writers) + peopleHtml('출연', v.cast);
+    if (v.platform) h += '<div class="lbl">시청 플랫폼</div><div class="desc">' + esc(v.platform) + '</div>';
     if (v.description) {
       const long = v.description.length > 260;
       h += '<h2>줄거리</h2><div class="desc' + (long && !ui.tvDescOpen ? ' clamp' : '') + '">' + esc(v.description) + '</div>' +
@@ -1504,7 +1507,7 @@ document.addEventListener('change', e => {
     const x = getVideo(ui.tvId); if (!x) return;
     const f = t.dataset.vf, val = t.value.trim();
     if (['countries', 'genres', 'directors', 'writers', 'cast'].includes(f)) x[f] = splitList(val);
-    else if (f === 'review' || f === 'description') x[f] = t.value;
+    else if (f === 'review' || f === 'description' || f === 'platform') x[f] = t.value.trim();
     else if (f === 'watchedYear' || f === 'year') {
       if (val && !/^\d{4}$/.test(val)) { toast('연도는 숫자 4자리로 적어 주세요 (예: 2026)'); t.value = x[f] || ''; return; }
       x[f] = val;
