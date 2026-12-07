@@ -571,7 +571,8 @@ function renderResults(){
       (dup ? '<div class="row" style="margin-top:8px"><button class="btn sm" data-act="open" data-id="' + dup.id + '">서재에서 열기</button></div>' :
       '<div class="row" style="margin-top:10px"><button class="btn sm pri" data-act="add" data-gid="' + esc(x.gid) + '" data-v="want">읽고 싶어요</button>' +
       '<button class="btn sm" data-act="add" data-gid="' + esc(x.gid) + '" data-v="reading">읽는 중</button>' +
-      '<button class="btn sm" data-act="add" data-gid="' + esc(x.gid) + '" data-v="read">읽었어요</button></div>') + '</div>';
+      '<button class="btn sm" data-act="add" data-gid="' + esc(x.gid) + '" data-v="read">읽었어요</button>' +
+      '<button class="btn sm' + (x.ebook ? ' pri' : '') + '" data-act="ebook" data-gid="' + esc(x.gid) + '">' + (x.ebook ? '전자책 ✓' : '전자책') + '</button></div>') + '</div>';
   }).join('');
   if (s.loading) h += '<div class="empty">불러오는 중…</div>';
   if (s.err) h += '<div class="empty" style="color:var(--warn)">' + esc(s.err) + '</div>';
@@ -1554,6 +1555,7 @@ document.addEventListener('click', async e => {
     case 'lang': ui.search.lang = v; document.querySelectorAll('[data-act="lang"]').forEach(x => x.classList.toggle('on', x.dataset.v === v)); if (ui.search.q.trim()) runSearch(false); break;
     case 'more': runSearch(true); break;
     case 'toggleResult': ui.search.openId = ui.search.openId === t.dataset.gid ? null : t.dataset.gid; renderResults(); break;
+    case 'ebook': { const x = ui.search.items.find(i => i.gid === t.dataset.gid); if (x) { x.ebook = !x.ebook; renderResults(); } break; }
     case 'add': {
       const x = ui.search.items.find(i => i.gid === t.dataset.gid); if (!x) break;
       const dup = findDup(x); if (dup) { toast('이미 서재에 있어요'); openBook(dup.id); break; }
