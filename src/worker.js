@@ -293,9 +293,16 @@ const LIBS = {
 };
 const normT = x => String(x || '').toLowerCase().replace(/[\s\-:·,.()\[\]!?'"~]/g, '');
 function textOf(html) {
-  return html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
+  return html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/[\r\n]+/g, ' ')
+    .replace(/<\/?(span|strong|em|b|i|u|mark|font)\b[^>]*>/gi, '').replace(/<[^>]+>/g, '\n')
     .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
-    .replace(/\s+/g, ' ').trim();
+    .replace(/[^\S\n]+/g, ' ').replace(/ ?\n[\s]*/g, '\n').trim();
+}
+// 한 줄(제목 칸)이 찾는 책 제목과 같은지: 괄호·부제·판 표기만 떼고 비교 (부제·소개글에 말만 들어간 책은 제외)
+function sameTitle(line, key) {
+  const t = line.replace(/[\(\[（【][^\)\]）】]*[\)\]）】]/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/\s+(\d+주년\s*)?(기념|개정|증보|특별|리커버|합본|완전|신장|양장|반양장|큰글자|확장)\S*(판|본|에디션)$/, '');
+  return normT(t) === key || normT(t.split(/\s*[:：]\s*|\s+[-–—~]\s+/)[0]) === key;
 }
 async function libOne(id, lib, title) {
   const searchUrl = lib.base + (lib.path ?? '/elibrary-front') + '/search/searchList.ink?schClst=all&schDvsn=000&schTxt=' + encodeURIComponent(title);
@@ -311,7 +318,7 @@ async function libOne(id, lib, title) {
     const key = normT(title); let prev = m ? m.index + m[0].length : 0, mm; const items = [];
     while ((mm = re.exec(t))) {
       const chunk = t.slice(prev, mm.index); prev = mm.index + mm[0].length;
-      items.push({ match: normT(chunk).includes(key), loaned: Number(mm[1]), copies: Number(mm[2]), reserved: Number(mm[3]) });
+      items.push({ match: chunk.split('\n').some(line => sameTitle(line, key)), loaned: Number(mm[1]), copies: Number(mm[2]), reserved: Number(mm[3]) });
     }
     out.items = items.filter(x => x.match);
     out.others = items.length - out.items.length;
