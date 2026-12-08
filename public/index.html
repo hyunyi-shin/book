@@ -1056,7 +1056,10 @@ function libHtml(b){
     if (r.status === 'error') return '<span class="meta" style="color:var(--warn)">조회 실패 (' + esc(r.error || '') + ')</span>';
     return '<span class="meta">사이트에는 접속했지만 결과 형식을 읽지 못했어요 — 직접 확인</span>';
   };
-  h += L.results.map(r => '<div class="row" style="justify-content:space-between;margin:6px 0"><div>' + esc(r.name) + ' · ' + txt(r) + '</div><a href="' + esc(r.searchUrl) + '" target="_blank" rel="noopener" style="color:var(--accent);font-size:13px;white-space:nowrap">열기 ↗</a></div>').join('');
+  // 소장 없는 곳은 목록에서 빼고, 조회한 곳이 전부 없을 때만 한 줄로 알림
+  const shown = L.results.filter(r => r.status !== 'none');
+  if (shown.every(r => r.status === 'link')) h += '<div class="meta">조회한 도서관에는 소장이 없어요.</div>';
+  h += shown.map(r => '<div class="row" style="justify-content:space-between;margin:6px 0"><div>' + esc(r.name) + ' · ' + txt(r) + '</div><a href="' + esc(r.searchUrl) + '" target="_blank" rel="noopener" style="color:var(--accent);font-size:13px;white-space:nowrap">열기 ↗</a></div>').join('');
   return h + '<div class="meta">제목으로 검색한 결과예요. 판이 다르면 달라질 수 있어요.</div>';
 }
 async function libCheck(b){
