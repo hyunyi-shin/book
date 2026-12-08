@@ -284,6 +284,7 @@ async function sheetList(env) {
 // 전자도서관 소장·대출 현황 조회 (교보 전자도서관 플랫폼 공통 검색 주소)
 const LIBS = {
   ddm: { name: '동대문구립', base: 'https://e-book.l4d.or.kr' },
+  paju: { name: '파주시', base: 'https://lib2.paju.go.kr' },
 };
 const normT = x => String(x || '').toLowerCase().replace(/[\s\-:·,.()\[\]!?'"~]/g, '');
 function textOf(html) {
