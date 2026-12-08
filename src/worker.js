@@ -285,6 +285,8 @@ async function sheetList(env) {
 const LIBS = {
   ddm: { name: '동대문구립', base: 'https://e-book.l4d.or.kr' },
   paju: { name: '파주시', base: 'https://lib2.paju.go.kr' },
+  // 자동 접속을 막은 사이트(robots)는 조회하지 않고 검색 링크만 제공
+  sds: { name: '삼성SDS', base: 'https://sds.dkyobobook.co.kr', path: '', linkOnly: true },
 };
 const normT = x => String(x || '').toLowerCase().replace(/[\s\-:·,.()\[\]!?'"~]/g, '');
 function textOf(html) {
@@ -293,8 +295,9 @@ function textOf(html) {
     .replace(/\s+/g, ' ').trim();
 }
 async function libOne(id, lib, title) {
-  const searchUrl = lib.base + '/elibrary-front/search/searchList.ink?schClst=all&schDvsn=000&schTxt=' + encodeURIComponent(title);
+  const searchUrl = lib.base + (lib.path ?? '/elibrary-front') + '/search/searchList.ink?schClst=all&schDvsn=000&schTxt=' + encodeURIComponent(title);
   const out = { id, name: lib.name, searchUrl };
+  if (lib.linkOnly) return { ...out, status: 'link' };
   try {
     const r = await fetch(searchUrl, { headers: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', 'accept-language': 'ko-KR,ko;q=0.9' } });
     if (!r.ok) throw new Error('HTTP ' + r.status);
