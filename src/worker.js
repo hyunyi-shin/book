@@ -286,6 +286,7 @@ const LIBS = {
   ddm: { name: '동대문구립', base: 'https://e-book.l4d.or.kr' },
   paju: { name: '파주시', base: 'https://lib2.paju.go.kr' },
   seongnam: { name: '성남시', base: 'https://vodbook.snlib.go.kr' },
+  suwon: { name: '수원시', base: 'https://ebook.suwonlib.go.kr' },
   // 자동 접속을 막은 사이트(robots)는 조회하지 않고 검색 링크만 제공
   sds: { name: '삼성SDS', base: 'https://sds.dkyobobook.co.kr', path: '', linkOnly: true },
 };
