@@ -1048,7 +1048,7 @@ function libHtml(b){
   if (L.loading) return h + '<div class="meta">찾는 중…</div>';
   if (L.err) return h + '<div class="meta" style="color:var(--warn)">' + esc(L.err) + '</div><button class="btn sm" style="margin-top:6px" data-act="libCheck">다시 시도</button>';
   const txt = r => {
-    if (r.status === 'link') return '<span class="meta">열어서 확인</span>';
+    if (r.status === 'link') return '<span class="meta">직접 확인</span>';
     if (r.status === 'available') return '<b style="color:var(--accent)">대출 가능</b>' + r.items.map(x => ' · ' + x.loaned + '/' + x.copies + (x.reserved ? ' (예약 ' + x.reserved + ')' : '')).join('');
     if (r.status === 'loaned') return '<b>대출 중</b>' + r.items.map(x => ' · ' + x.loaned + '/' + x.copies + ' 예약 ' + x.reserved).join('');
     if (r.status === 'none') return '<span class="meta">소장 없음 (조회 성공, 검색 결과 0건)</span>';
