@@ -810,7 +810,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 영상 ' + db.videos.length + '편 · 앱 버전 31 (시청 플랫폼)' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 영상 ' + db.videos.length + '편 · 앱 버전 32 (시청 플랫폼)' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -1076,11 +1076,29 @@ async function libCheck(b){
 }
 
 /* ---------- 상세 화면 ---------- */
+function hlItemHtml(x){
+  if (ui.editHl === x.id) {
+    return '<div class="card"><textarea class="input" id="ehT">' + esc(x.text) + '</textarea>' +
+      '<div class="row" style="margin-top:8px"><input class="input" id="ehP" inputmode="numeric" value="' + esc(x.page || '') + '" style="width:90px"><input class="input" id="ehN" value="' + esc(x.note || '') + '"></div>' +
+      '<div class="row" style="margin-top:8px"><button class="btn pri sm" data-act="saveHl" data-id="' + x.id + '">저장</button><button class="btn sm" data-act="cancelHl">취소</button></div></div>';
+  }
+  return '<div class="quote"><div class="q">' + esc(x.text) + '</div>' + (x.note ? '<div class="n">' + esc(x.note) + '</div>' : '') +
+    '<div class="meta" style="margin-top:4px">' + (x.page ? 'p.' + esc(x.page) + ' · ' : '') +
+    '<a href="#" data-act="editHl" data-id="' + x.id + '" style="color:var(--accent)">수정</a> · <a href="#" data-act="delHl" data-id="' + x.id + '" style="color:var(--warn)">삭제</a></div></div>';
+}
 function renderDetail(){
   const el = $('#sheet');
   const b = getBook(ui.detailId);
   if (!b) { el.classList.remove('open'); el.innerHTML = ''; return; }
   const prev = el.querySelector('.body'); const st = prev ? prev.scrollTop : 0;
+  if (ui.hlView) {
+    const all = b.highlights || [];
+    el.innerHTML = '<div class="top"><button class="btn" data-act="hlBack">‹ 돌아가기</button><span class="meta">구절 ' + all.length + '개</span></div><div class="body">' +
+      '<h1 style="margin-top:0">' + esc(b.title) + '</h1>' + (all.length ? all.map(hlItemHtml).join('') : '<div class="empty">구절이 없어요</div>') + '</div>';
+    el.classList.add('open');
+    const vb = el.querySelector('.body'); if (vb) vb.scrollTop = st;
+    return;
+  }
   const stars = [1,2,3,4,5].map(n => '<button style="--f:' + Math.max(0, Math.min(100, (b.rating - (n - 1)) * 100)) + '%" data-act="rate" data-n="' + n + '">★</button>').join('') + (b.rating ? '<span class="num">' + b.rating + '</span>' : '<span class="num">왼쪽 절반을 누르면 0.5점</span>');
   let h = '<div class="top"><button class="btn" data-act="close">‹ 닫기</button><button class="btn" data-act="editMeta">' + (ui.editMeta ? '수정 끝' : '정보 수정') + '</button></div><div class="body">';
   if (ui.editMeta) {
@@ -1131,24 +1149,16 @@ function renderDetail(){
     '<div class="card"><textarea class="input" id="hlText" placeholder="구절을 입력하세요"></textarea>' +
     '<div class="row" style="margin-top:8px"><input class="input" id="hlPage" inputmode="numeric" placeholder="쪽수" style="width:90px"><input class="input" id="hlNote" placeholder="내 생각 (선택)"></div>' +
     '<div class="row" style="margin-top:8px"><button class="btn pri sm" data-act="addHl">구절 추가</button></div></div>';
-  (b.highlights||[]).forEach(x => {
-    if (ui.editHl === x.id) {
-      h += '<div class="card"><textarea class="input" id="ehT">' + esc(x.text) + '</textarea>' +
-        '<div class="row" style="margin-top:8px"><input class="input" id="ehP" inputmode="numeric" value="' + esc(x.page || '') + '" style="width:90px"><input class="input" id="ehN" value="' + esc(x.note || '') + '"></div>' +
-        '<div class="row" style="margin-top:8px"><button class="btn pri sm" data-act="saveHl" data-id="' + x.id + '">저장</button><button class="btn sm" data-act="cancelHl">취소</button></div></div>';
-    } else {
-      h += '<div class="quote"><div class="q">' + esc(x.text) + '</div>' + (x.note ? '<div class="n">' + esc(x.note) + '</div>' : '') +
-        '<div class="meta" style="margin-top:4px">' + (x.page ? 'p.' + esc(x.page) + ' · ' : '') +
-        '<a href="#" data-act="editHl" data-id="' + x.id + '" style="color:var(--accent)">수정</a> · <a href="#" data-act="delHl" data-id="' + x.id + '" style="color:var(--warn)">삭제</a></div></div>';
-    }
-  });
+  const hls = b.highlights || [];
+  hls.slice(0, 3).forEach(x => { h += hlItemHtml(x); });
+  if (hls.length > 3) h += '<button class="btn" style="width:100%;margin-top:6px" data-act="hlAll">구절 더보기 (전체 ' + hls.length + '개) ›</button>';
   h += '<div style="margin-top:34px"><button class="btn danger" data-act="delBook">이 책 삭제</button></div></div>';
   el.innerHTML = h; el.classList.add('open');
   const nb = el.querySelector('.body'); if (nb) nb.scrollTop = st;
 }
-function openBook(id){ ui.detailId = id; ui.editMeta = false; ui.descOpen = false; ui.editDesc = false; ui.editHl = null; renderDetail(); const b = el_body(); if (b) b.scrollTop = 0; }
+function openBook(id){ ui.detailId = id; ui.hlView = false; ui.editMeta = false; ui.descOpen = false; ui.editDesc = false; ui.editHl = null; renderDetail(); const b = el_body(); if (b) b.scrollTop = 0; }
 function el_body(){ return document.querySelector('#sheet .body'); }
-function closeBook(){ ui.detailId = null; render(); if (st.open) renderStats(); }
+function closeBook(){ ui.detailId = null; ui.hlView = false; render(); if (st.open) renderStats(); }
 
 /* ==========================================================
    내 TV (영화·드라마·애니 기록)
@@ -1598,6 +1608,8 @@ document.addEventListener('click', async e => {
       b.highlights.unshift({ id: uid(), text, page: $('#hlPage').value.trim(), note: $('#hlNote').value.trim(), createdAt: Date.now() });
       save(); renderDetail(); toast('구절을 추가했어요'); break;
     }
+    case 'hlAll': ui.hlView = true; ui.editHl = null; renderDetail(); { const vb = el_body(); if (vb) vb.scrollTop = 0; } break;
+    case 'hlBack': ui.hlView = false; ui.editHl = null; renderDetail(); break;
     case 'editHl': ui.editHl = id; renderDetail(); break;
     case 'cancelHl': ui.editHl = null; renderDetail(); break;
     case 'saveHl': if (b) {
