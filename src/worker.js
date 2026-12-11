@@ -304,7 +304,17 @@ function sameTitle(line, key) {
     .replace(/\s+(\d+주년\s*)?(기념|개정|증보|특별|리커버|합본|완전|신장|양장|반양장|큰글자|확장)\S*(판|본|에디션)$/, '');
   return normT(t) === key || normT(t.split(/\s*[:：]\s*|\s+[-–—~]\s+/)[0]) === key;
 }
-async function libOne(id, lib, title) {
+// 저자 비교: 묶음(제목·저자·출판사 줄들) 안에 저자 이름이 있는지. 외국인 이름 표기 차이를 고려해 이름 조각(성)만 맞아도 인정
+function authorMatch(lines, authors) {
+  if (!authors || !authors.length) return true;
+  const hay = lines.map(normT).join('|');
+  return authors.some(a => {
+    const full = normT(a);
+    if (full.length >= 2 && hay.includes(full)) return true;
+    return String(a).split(/[\s·]+/).map(normT).some(tok => tok.length >= 2 && hay.includes(tok));
+  });
+}
+async function libOne(id, lib, title, authors) {
   const searchUrl = lib.base + (lib.path ?? '/elibrary-front') + '/search/searchList.ink?schClst=all&schDvsn=000&schTxt=' + encodeURIComponent(title);
   const out = { id, name: lib.name, searchUrl };
   if (lib.linkOnly) return { ...out, status: 'link' };
@@ -318,7 +328,7 @@ async function libOne(id, lib, title) {
     const key = normT(title); let prev = m ? m.index + m[0].length : 0, mm; const items = [];
     while ((mm = re.exec(t))) {
       const chunk = t.slice(prev, mm.index); prev = mm.index + mm[0].length;
-      items.push({ match: chunk.split('\n').some(line => sameTitle(line, key)), loaned: Number(mm[1]), copies: Number(mm[2]), reserved: Number(mm[3]) });
+      items.push({ match: (() => { const ls = chunk.split('\n'); return ls.some(line => sameTitle(line, key)) && authorMatch(ls, authors); })(), loaned: Number(mm[1]), copies: Number(mm[2]), reserved: Number(mm[3]) });
     }
     out.items = items.filter(x => x.match);
     out.others = items.length - out.items.length;
@@ -333,7 +343,8 @@ async function library(url) {
   const title = (url.searchParams.get('title') || '').trim();
   if (!title) return json({ error: 'title 필요' }, 400);
   const ids = (url.searchParams.get('libs') || Object.keys(LIBS).join(',')).split(',').filter(x => LIBS[x]);
-  return json({ title, results: await Promise.all(ids.map(id => libOne(id, LIBS[id], title))) });
+  const authors = (url.searchParams.get('authors') || '').split(',').map(x => x.trim()).filter(Boolean);
+  return json({ title, results: await Promise.all(ids.map(id => libOne(id, LIBS[id], title, authors))) });
 }
 
 export default {

@@ -1057,17 +1057,17 @@ function libHtml(b){
     if (r.status === 'available') return '<b style="color:var(--accent)">대출 가능</b>' + r.items.map(x => ' · ' + x.loaned + '/' + x.copies + (x.reserved ? ' (예약 ' + x.reserved + ')' : '')).join('');
     if (r.status === 'loaned') return '<b>대출 중</b>' + r.items.map(x => ' · ' + x.loaned + '/' + x.copies + ' 예약 ' + x.reserved).join('');
     if (r.status === 'none') return '<span class="meta">검색 결과 0건</span>';
-    if (r.status === 'similar') return '<span class="meta">같은 제목은 없고 비슷한 책 ' + r.others + '건 — 직접 확인</span>';
+    if (r.status === 'similar') return '<span class="meta">같은 제목·저자의 책은 없고 비슷한 책 ' + r.others + '건 — 직접 확인</span>';
     if (r.status === 'error') return '<span class="meta" style="color:var(--warn)">조회 실패 (' + esc(r.error || '') + ')</span>';
     return '<span class="meta">사이트에는 접속했지만 결과 형식을 읽지 못했어요 — 직접 확인</span>';
   };
   h += L.results.map(r => '<div class="row" style="justify-content:space-between;margin:6px 0"><div>' + esc(r.name) + ' · ' + txt(r) + '</div><a href="' + esc(r.searchUrl) + '" target="_blank" rel="noopener" style="color:var(--accent);font-size:13px;white-space:nowrap">열기 ↗</a></div>').join('');
-  return h + '<div class="meta">제목으로 검색한 결과예요. 판이 다르면 달라질 수 있어요.</div>';
+  return h + '<div class="meta">제목과 저자로 맞춰 본 결과예요. 판이 다르면 달라질 수 있어요.</div>';
 }
 async function libCheck(b){
   libState[b.id] = { loading: true }; renderDetail();
   try {
-    const r = await fetch('/api/library?title=' + encodeURIComponent(baseTitle(b.title)), { credentials: 'same-origin' });
+    const r = await fetch('/api/library?title=' + encodeURIComponent(baseTitle(b.title)) + '&authors=' + encodeURIComponent((b.authors || []).join(',')), { credentials: 'same-origin' });
     if (r.status === 401) { showLogin('다시 로그인해 주세요'); throw new Error('로그인이 필요해요'); }
     if (!r.ok) throw new Error('조회 실패 (' + r.status + ')');
     libState[b.id] = { results: (await r.json()).results || [] };
