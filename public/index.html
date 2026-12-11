@@ -444,16 +444,23 @@ function extLinks(b){
 }
 
 /* ---------- 렌더: 공통 ---------- */
+/* 카카오 표지는 작은 썸네일(120x174)이라 크게 보이면 깨져 보임 → 원본 주소로 바꿔 보여주고, 실패하면 썸네일로 되돌림 */
+function hiCover(u){
+  const m = /^https?:\/\/search\d*\.kakaocdn\.net\/thumb\/[^\/]+\/\?fname=([^&]+)/.exec(u || '');
+  if (!m) return u;
+  try { return decodeURIComponent(m[1]).replace(/^http:/, 'https:'); } catch (e) { return u; }
+}
+const coverAttr = u => ' src="' + esc(hiCover(u)) + '"' + (hiCover(u) !== u ? ' data-fb="' + esc(u) + '"' : '');
 function coverHtml(b, lg){
   const cls = 'cover' + (lg ? ' lg' : '');
-  if (b.cover) return '<img class="' + cls + '" src="' + esc(b.cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer">';
+  if (b.cover) return '<img class="' + cls + '"' + coverAttr(b.cover) + ' alt="" loading="lazy" referrerpolicy="no-referrer">';
   let h = 0; const t = b.title || ''; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) % 360;
   return '<div class="' + cls + '" style="background:hsl(' + h + ',28%,80%);color:hsl(' + h + ',35%,22%);padding:4px;line-height:1.25;word-break:keep-all;font-size:' + (lg ? 13 : 10) + 'px">' + esc(t.slice(0, lg ? 26 : 14)) + '</div>';
 }
 function titleHue(t){ let h = 0; t = t || ''; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) % 360; return h; }
 function coverHtml(b, lg){
   const cls = 'cover' + (lg ? ' lg' : '');
-  if (b.cover) return '<img class="' + cls + '" src="' + esc(b.cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer">';
+  if (b.cover) return '<img class="' + cls + '"' + coverAttr(b.cover) + ' alt="" loading="lazy" referrerpolicy="no-referrer">';
   const h = titleHue(b.title); const t = b.title || '';
   return '<div class="' + cls + '" style="background:hsl(' + h + ',28%,80%);color:hsl(' + h + ',35%,22%);padding:4px;line-height:1.25;word-break:keep-all;font-size:' + (lg ? 13 : 10) + 'px">' + esc(t.slice(0, lg ? 26 : 14)) + '</div>';
 }
@@ -463,11 +470,12 @@ function phHtml(title){
   return '<div class="gph" style="background:hsl(' + h + ',28%,80%);color:hsl(' + h + ',35%,22%)">' + esc(String(title || '').slice(0, 30)) + '</div>';
 }
 function gridCoverHtml(b){
-  if (b.cover) return '<img class="gimg" src="' + esc(b.cover) + '" data-t="' + esc(b.title) + '" alt="' + esc(b.title) + '" loading="lazy" referrerpolicy="no-referrer">';
+  if (b.cover) return '<img class="gimg"' + coverAttr(b.cover) + ' data-t="' + esc(b.title) + '" alt="' + esc(b.title) + '" loading="lazy" referrerpolicy="no-referrer">';
   return phHtml(b.title);
 }
 document.addEventListener('error', e => {
   const i = e.target;
+  if (i && i.tagName === 'IMG' && i.dataset.fb && i.getAttribute('src') !== i.dataset.fb) { i.src = i.dataset.fb; return; }
   if (i && i.tagName === 'IMG' && i.classList.contains('gimg')) i.outerHTML = phHtml(i.dataset.t);
 }, true);
 function setTab(t){ ui.tab = t; render(); $('#view').scrollTop = 0; }
@@ -711,7 +719,7 @@ function onScanned(code){
 const st = { open: false, mode: 'cal', y: new Date().getFullYear(), m: new Date().getMonth(), sel: null, cm: null };
 const p2 = n => String(n).padStart(2, '0');
 function readBooks(){ return db.books.filter(b => b.status === 'read' && /^\d{4}-\d{2}-\d{2}$/.test(b.endDate || '')); }
-function miniCover(b){ return b.cover ? '<img src="' + esc(b.cover) + '" data-t="' + esc(b.title) + '" alt="" class="gimg" referrerpolicy="no-referrer">' : phHtml(b.title); }
+function miniCover(b){ return b.cover ? '<img' + coverAttr(b.cover) + ' data-t="' + esc(b.title) + '" alt="" class="gimg" referrerpolicy="no-referrer">' : phHtml(b.title); }
 function bookGrid(list){
   return '<div class="grid3" style="margin-top:12px">' + list.map(b => '<div class="gi" data-act="open" data-id="' + b.id + '">' + gridCoverHtml(b) + '</div>').join('') + '</div>';
 }
