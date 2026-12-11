@@ -783,6 +783,11 @@ function renderStats(){
   const nb = el.querySelector('.body'); if (nb) nb.scrollTop = sc;
 }
 
+/* 교보문고 복사 시 붙는 꼬리말(책 제목 줄 + 기본 문구 2줄) 제거 */
+function cleanQuote(t){
+  return t.replace(/\s*\n[^\n]*\n+\s*책, 그 이상의 가치\s*\n+\s*교보문고 디지털도서관\s*$/, '').replace(/\s*책, 그 이상의 가치\s*\n+\s*교보문고 디지털도서관\s*$/, '').trim();
+}
+
 /* ---------- 구절 모아보기 ---------- */
 function quotesHtml(){
   return '<h1>인상 깊은 구절</h1><input class="input" id="quotesQ" placeholder="구절·메모·책 제목으로 찾기" value="' + esc(ui.quotesQ) + '"><div class="sp"></div><div id="qlist"></div>';
@@ -805,7 +810,7 @@ function renderQuoteList(){
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 영상 ' + db.videos.length + '편 · 앱 버전 30 (시청 플랫폼)' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 영상 ' + db.videos.length + '편 · 앱 버전 31 (시청 플랫폼)' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -1589,7 +1594,7 @@ document.addEventListener('click', async e => {
       renderDetail(); break;
     }
     case 'addHl': if (b) {
-      const text = $('#hlText').value.trim(); if (!text) { toast('구절을 입력해 주세요'); break; }
+      const text = cleanQuote($('#hlText').value); if (!text) { toast('구절을 입력해 주세요'); break; }
       b.highlights.unshift({ id: uid(), text, page: $('#hlPage').value.trim(), note: $('#hlNote').value.trim(), createdAt: Date.now() });
       save(); renderDetail(); toast('구절을 추가했어요'); break;
     }
@@ -1597,7 +1602,7 @@ document.addEventListener('click', async e => {
     case 'cancelHl': ui.editHl = null; renderDetail(); break;
     case 'saveHl': if (b) {
       const h = b.highlights.find(x => x.id === id); if (!h) break;
-      h.text = $('#ehT').value.trim() || h.text; h.page = $('#ehP').value.trim(); h.note = $('#ehN').value.trim();
+      h.text = cleanQuote($('#ehT').value) || h.text; h.page = $('#ehP').value.trim(); h.note = $('#ehN').value.trim();
       save(); ui.editHl = null; renderDetail(); break;
     }
     case 'delHl': if (b && confirm('이 구절을 삭제할까요?')) { b.highlights = b.highlights.filter(x => x.id !== id); save(); renderDetail(); } break;
@@ -1617,6 +1622,15 @@ document.addEventListener('click', async e => {
       else toast('이 브라우저는 지원하지 않아요');
       break;
   }
+});
+document.addEventListener('paste', e => {
+  const t = e.target;
+  if (t.id !== 'hlText' && t.id !== 'ehT') return;
+  const raw = (e.clipboardData || window.clipboardData).getData('text');
+  const c = cleanQuote(raw);
+  if (c === raw.trim()) return;
+  e.preventDefault();
+  t.setRangeText(c, t.selectionStart, t.selectionEnd, 'end');
 });
 document.addEventListener('input', e => {
   const t = e.target;
