@@ -486,6 +486,7 @@ function render(){
   if (ui.tab === 'shelf') v.innerHTML = shelfHtml();
   else if (ui.tab === 'search') v.innerHTML = searchHtml();
   else if (ui.tab === 'quotes') v.innerHTML = quotesHtml();
+  else if (ui.tab === 'links') v.innerHTML = linksHtml();
   else if (ui.tab === 'tvlist') v.innerHTML = tvListHtml();
   else if (ui.tab === 'tvsearch') v.innerHTML = tvSearchHtml();
   else v.innerHTML = settingsHtml();
@@ -814,11 +815,26 @@ function renderQuoteList(){
     '<div class="meta" style="margin-top:8px">' + esc(x.b.title) + (x.h.page ? ' · p.' + esc(x.h.page) : '') + '</div></div>').join('');
 }
 
+/* ---------- 링크 ---------- */
+const DEFAULT_LINKS = [{ id: 'l4d', name: '동대문구정보화도서관', url: 'https://www.l4d.or.kr/info/index.do', desc: '종이책 검색 (통합자료검색·주제별검색)' }];
+function getLinks(){ return Array.isArray(db.settings.links) ? db.settings.links : DEFAULT_LINKS; }
+function linksHtml(){
+  const list = getLinks();
+  let h = '<h1>링크</h1>';
+  h += list.length ? list.map(x => '<div class="card"><a href="' + esc(x.url) + '" target="_blank" rel="noopener" style="color:var(--accent);font-weight:700;text-decoration:none">' + esc(x.name) + ' ↗</a>' +
+    (x.desc ? '<div class="meta" style="margin-top:4px">' + esc(x.desc) + '</div>' : '') +
+    '<div class="meta" style="margin-top:4px;word-break:break-all">' + esc(x.url) + '</div>' +
+    '<div class="meta" style="margin-top:6px"><a href="#" data-act="delLink" data-id="' + esc(x.id) + '" style="color:var(--warn)">삭제</a></div></div>').join('') : '<div class="empty">등록된 링크가 없어요</div>';
+  h += '<h2>링크 추가</h2><div class="card"><input class="input" id="lkName" placeholder="이름"><div class="sp"></div><input class="input" id="lkUrl" inputmode="url" placeholder="주소 (https://...)"><div class="sp"></div><input class="input" id="lkDesc" placeholder="설명 (선택)">' +
+    '<div class="row" style="margin-top:8px"><button class="btn pri sm" data-act="addLink">추가</button></div></div>';
+  return h;
+}
+
 /* ---------- 설정 ---------- */
 function settingsHtml(){
   const n = db.books.length, h = db.books.reduce((a,b)=>a+(b.highlights||[]).length,0);
   return '<h1>설정</h1>' +
-    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 영상 ' + db.videos.length + '편 · 앱 버전 32 (시청 플랫폼)' +
+    '<div class="card"><div class="t">내 기록</div><div class="meta">책 ' + n + '권 · 구절 ' + h + '개 · 영상 ' + db.videos.length + '편 · 앱 버전 33 (시청 플랫폼)' +
     '<h2>백업</h2><div class="card">' +
     '<div class="meta" style="margin-bottom:10px">기록은 이 기기의 브라우저에만 저장돼요. 아이폰은 오래 안 열면 저장소가 정리될 수 있어서, 가끔 백업해 두는 게 안전해요.</div>' +
     '<div class="row" style="flex-wrap:wrap"><button class="btn pri" data-act="exportJson">백업 파일 저장 (JSON)</button><button class="btn" data-act="exportCsv">CSV로 저장</button><button class="btn" data-act="importJson">백업 불러오기</button></div>' +
@@ -1175,10 +1191,11 @@ const KINDS = { movie: '영화', drama: '드라마', anime: '애니' };
 const SVG_SHELF = '<svg viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5zM20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/></svg>';
 const SVG_SEARCH = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
 const SVG_QUOTE = '<svg viewBox="0 0 24 24"><path d="M9 7H6a2 2 0 0 0-2 2v3h5v5H4M20 7h-3a2 2 0 0 0-2 2v3h5v5h-5"/></svg>';
+const SVG_LINK = '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
 const SVG_SET = '<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>';
 const SVG_TV = '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg>';
 const TABS = {
-  books: [['shelf', SVG_SHELF, '서재'], ['search', SVG_SEARCH, '책 찾기'], ['quotes', SVG_QUOTE, '구절'], ['settings', SVG_SET, '설정']],
+  books: [['shelf', SVG_SHELF, '서재'], ['search', SVG_SEARCH, '책 찾기'], ['quotes', SVG_QUOTE, '구절'], ['links', SVG_LINK, '링크'], ['settings', SVG_SET, '설정']],
   tv: [['tvlist', SVG_TV, '기록'], ['tvsearch', SVG_SEARCH, '영상 찾기'], ['settings', SVG_SET, '설정']]
 };
 Object.assign(ui, {
@@ -1616,6 +1633,14 @@ document.addEventListener('click', async e => {
       b.highlights.unshift({ id: uid(), text, page: $('#hlPage').value.trim(), note: $('#hlNote').value.trim(), createdAt: Date.now() });
       save(); renderDetail(); toast('구절을 추가했어요'); break;
     }
+    case 'addLink': {
+      const name = $('#lkName').value.trim(); let url = $('#lkUrl').value.trim();
+      if (!name || !url) { toast('이름과 주소를 입력해 주세요'); break; }
+      if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+      db.settings.links = getLinks().concat([{ id: uid(), name, url, desc: $('#lkDesc').value.trim() }]);
+      save(); render(); toast('링크를 추가했어요'); break;
+    }
+    case 'delLink': if (confirm('이 링크를 삭제할까요?')) { db.settings.links = getLinks().filter(x => x.id !== id); save(); render(); } break;
     case 'hlAll': ui.hlView = true; ui.editHl = null; renderDetail(); { const vb = el_body(); if (vb) vb.scrollTop = 0; } break;
     case 'hlBack': ui.hlView = false; ui.editHl = null; renderDetail(); break;
     case 'editHl': ui.editHl = id; renderDetail(); break;
